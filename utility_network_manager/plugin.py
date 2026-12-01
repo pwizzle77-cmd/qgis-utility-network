@@ -20,6 +20,7 @@ class UtilityNetworkPlugin:
         self.associations_panel_widget = None
         self.dirty_tracker = None
         self.associations_overlay = None
+        self.processing_provider = None
 
     def initGui(self):  # noqa: N802 (QGIS API name)
         icon = QIcon(str(PLUGIN_DIR / "resources" / "icons" / "icon.svg"))
@@ -47,6 +48,11 @@ class UtilityNetworkPlugin:
             icon, util.tr("Show Associations"), self.toggle_associations_overlay)
         self.show_associations_action.setCheckable(True)
 
+        from qgis.core import QgsApplication
+        from .processing.provider import UtilityNetworkProcessingProvider
+        self.processing_provider = UtilityNetworkProcessingProvider()
+        QgsApplication.processingRegistry().addProvider(self.processing_provider)
+
     def unload(self):
         for action in self.actions:
             self.iface.removePluginMenu(MENU_NAME, action)
@@ -57,6 +63,10 @@ class UtilityNetworkPlugin:
         if self.associations_overlay is not None:
             self.associations_overlay.stop()
             self.associations_overlay = None
+        if self.processing_provider is not None:
+            from qgis.core import QgsApplication
+            QgsApplication.processingRegistry().removeProvider(self.processing_provider)
+            self.processing_provider = None
         if self.associations_panel_widget is not None:
             self.associations_panel_widget.stop()
             self.iface.mainWindow().removeDockWidget(self.associations_panel_widget)

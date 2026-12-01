@@ -4,13 +4,13 @@ ArcGIS Utility Network concepts for QGIS - domain networks, asset groups/types,
 associations, topology, rules and tracing - over a schema in GeoPackage, PostGIS
 or SQL Server.
 
-This is a large build, done in phases. Current status: **Phase 9, the
-Classification Manager, on top of Phase 1's schema, Phase 2's
-Associations Framework / Network Topology Engine, Phase 3's Terminals,
-Phase 4's Rules Engine, Phase 5's Tiers, Subnetworks & Controllers,
-Phase 6's Advanced Tracing Framework, Phase 7's Feature Templates, and
-Phase 8's Visualization (classification symbology and an associations
-overlay).**
+This is a large build, done in phases. Current status: **Phase 10, the
+Processing Toolbox, on top of Phase 1's schema, Phase 2's Associations
+Framework / Network Topology Engine, Phase 3's Terminals, Phase 4's Rules
+Engine, Phase 5's Tiers, Subnetworks & Controllers, Phase 6's Advanced
+Tracing Framework, Phase 7's Feature Templates, Phase 8's Visualization
+(classification symbology and an associations overlay), and Phase 9's
+Classification Manager.**
 
 ## What works now
 
@@ -155,6 +155,21 @@ overlay).**
   removing a whole domain network is still Create New Utility Network's
   job, not this dialog's - doing that here without also dropping or
   creating its tables would just orphan every dropdown that points at it.
+- **Processing Toolbox**: two algorithms under "Utility Network Manager"
+  (search the Processing Toolbox panel, or `qgis:` / the Python console's
+  `processing.run("utility_network_manager:...", {...})`):
+  - **Create Utility Network (GeoPackage)** - the same schema-building
+    code as Create New Utility Network, driven entirely by parameters
+    (domain networks, CRS, output path) instead of a wizard, so it can run
+    unattended or as a step in the Graphical Modeler. GeoPackage only;
+    PostGIS/SQL Server still need the dialog.
+  - **Validate Network Topology** - the same structural check as Validate
+    Topology, over whichever layers and Associations table you pass it,
+    outputting one point feature per issue (at the flagged feature's own
+    location, with severity/message/table/fid as attributes) instead of a
+    list in a dialog - view it, style it, filter it, or feed it into
+    another algorithm. Doesn't check Network/Attribute Rules (that needs
+    the classification tables and rule set too); use the dialog for that.
 
 ## Known limitations of this phase
 
@@ -235,9 +250,21 @@ overlay).**
   already set to sort alphabetically (`OrderByValue: True`, `schema.py`'s
   `configure_classification_widgets`), regardless of row order.
 - No Classification Manager support for adding, renaming or removing a
-  whole domain network (see its own module's docstring for why), or any
-  of sections 11-12 of the original spec (the processing toolbox, or the
-  rest) yet. Those are later phases.
+  whole domain network (see its own module's docstring for why).
+- Only two algorithms, and only the two naturally parameter-driven,
+  no-map-click operations: creating a network and checking its topology.
+  Everything else (adding an association, picking a trace's starting
+  points, assigning a controller, applying a template) is inherently
+  about clicking a specific feature on the map, so it stays a dialog, not
+  an algorithm, for now - a Processing algorithm has no way to ask the
+  user to click something.
+- No algorithm checks Network/Attribute Rules, runs a trace, updates a
+  subnetwork, or applies symbology/templates - those could become
+  algorithms too (a trace in particular is already parameter-shaped:
+  starting points, barriers, a filter expression), just not built yet.
+- Section 12 of the original spec (the rest of the user-experience/
+  polish goals) isn't tracked as its own phase - it's been folded into
+  every phase's own work throughout, rather than saved for last.
 
 ## Development
 
