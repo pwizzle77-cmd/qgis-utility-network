@@ -54,9 +54,12 @@ def _validate_terminal(config, terminal_id, table_name: str):
 def add_association(associations_layer, association_type: str,
                     from_layer, from_fid: int, to_layer, to_fid: int,
                     from_terminal: int | None = None, to_terminal: int | None = None,
-                    asset_type_table=None, terminal_config_table=None):
+                    asset_type_table=None, terminal_config_table=None,
+                    asset_group_table=None, rule_set=None):
     """Create an association; raises :class:`AssociationError` if either
-    feature doesn't exist, they're the same feature, or it already exists.
+    feature doesn't exist, they're the same feature, it already exists, or
+    (when ``rule_set`` is given) no enabled Network Rule of this type
+    permits it between these two asset types.
 
     ``from_terminal``/``to_terminal`` only apply to a connectivity
     association, and only when ``asset_type_table`` and
@@ -74,6 +77,21 @@ def add_association(associations_layer, association_type: str,
     if _find(associations_layer, association_type, from_layer.name(), from_fid,
             to_layer.name(), to_fid) is not None:
         raise AssociationError("that association already exists")
+    if rule_set is not None:
+        if asset_group_table is None or asset_type_table is None:
+            raise AssociationError(
+                "checking network rules needs the asset group and asset type tables")
+        from .rules import feature_scope
+        from_scope = feature_scope(from_layer, from_layer.name(), from_fid,
+                                   asset_group_table, asset_type_table)
+        to_scope = feature_scope(to_layer, to_layer.name(), to_fid,
+                                 asset_group_table, asset_type_table)
+        if from_scope is None or to_scope is None:
+            raise AssociationError(
+                "could not resolve an asset type for one of these features to check network rules")
+        if not rule_set.connection_is_allowed(association_type, *from_scope, *to_scope):
+            raise AssociationError(
+                f"no network rule allows a {association_type} association between these asset types")
     if from_terminal is not None or to_terminal is not None:
         if association_type != CONNECTIVITY:
             raise AssociationError("a terminal only applies to a connectivity association")

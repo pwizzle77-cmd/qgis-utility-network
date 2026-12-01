@@ -1,11 +1,8 @@
 """Network Topology Engine: a connectivity graph built from geometric
 coincidence (shared vertices) plus explicit, non-coincident connectivity
-associations; basic structural validation; and dirty-area tracking -
-section 4 of the plugin's spec.
-
-The Rules Engine (section 5) doesn't exist yet, so validation here is
-structural only (isolated features, dangling line ends) - not "is this
-connection type allowed", which needs rules defined per asset type.
+associations; structural validation, optionally alongside Network Rule
+validation (section 5's Rules Engine, see ``core/rules.py``); and
+dirty-area tracking - section 4 of the plugin's spec.
 """
 
 from __future__ import annotations
@@ -81,36 +78,88 @@ def connected_features(graph: dict, layers_by_table: dict, associations_layer,
     return neighbors
 
 
-def validate_topology(layers_by_table: dict, associations_layer, tolerance: float = 0.0):
-    """Basic structural problems: a point feature with no connection at all,
-    or a line with an endpoint that touches nothing. Returns a list of
-    ``{"severity", "message", "table", "fid"}`` dicts; empty means clean.
+def _structural_issue(table_name, fid, points, is_line, graph, associations_layer, tolerance):
+    """A point feature with no connection at all, or a line with an
+    endpoint that touches nothing - as a ``{"severity": "warning", ...}``
+    dict, or ``None`` if there's nothing to flag. Warnings, not errors: a
+    feature flagged here may still be perfectly valid mid-edit (the next
+    click might connect it)."""
+    connected_any = bool(logical_connections_of(associations_layer, table_name, fid))
+    unconnected_points = [p for p in points if len(graph.get(_snap_key(p, tolerance), [])) <= 1]
+    if not unconnected_points or (connected_any and len(unconnected_points) < len(points)):
+        return None
+    if is_line and len(unconnected_points) < len(points):
+        return None  # at least one end connects; a dangling other end alone isn't flagged here
+    if connected_any:
+        return None
+    message = ("has a dangling end with nothing connected to it" if is_line
+              else "is not connected to anything")
+    return {"severity": "warning", "message": f"{table_name} #{fid} {message}",
+           "table": table_name, "fid": fid}
 
-    This is not rule validation (section 5) - a feature flagged here may
-    still be perfectly valid mid-edit (the next click might connect it);
-    these are reported as warnings, not errors, for that reason."""
+
+def _rule_violations_for(layer, table_name, fid, layers_by_table, associations_layer, graph,
+                         tolerance, rule_set, asset_group_table, asset_type_table, checked_pairs):
+    """A connection (coincident or explicit) that no enabled Network Rule
+    permits, as ``{"severity": "error", ...}`` dicts - an "error", not a
+    warning, since unlike an unfinished edit it's already wrong. Each pair
+    is checked once (``checked_pairs``, shared across the whole validation
+    run), not once per side."""
+    from .rules import feature_scope
+    from_scope = feature_scope(layer, table_name, fid, asset_group_table, asset_type_table)
+    if from_scope is None:
+        return []
+    issues = []
+    for other_table, other_fid in connected_features(
+            graph, layers_by_table, associations_layer, table_name, fid, tolerance):
+        pair_key = frozenset({(table_name, fid), (other_table, other_fid)})
+        if pair_key in checked_pairs:
+            continue
+        checked_pairs.add(pair_key)
+        to_scope = feature_scope(layers_by_table[other_table], other_table, other_fid,
+                                 asset_group_table, asset_type_table)
+        if to_scope is None:
+            continue
+        if not rule_set.connection_is_allowed(CONNECTIVITY, *from_scope, *to_scope):
+            issues.append({
+                "severity": "error",
+                "message": (f"{table_name} #{fid} is connected to {other_table} #{other_fid}, "
+                           "which no network rule permits"),
+                "table": table_name, "fid": fid,
+            })
+    return issues
+
+
+def validate_topology(layers_by_table: dict, associations_layer, tolerance: float = 0.0,
+                      rule_set=None, asset_group_table=None, asset_type_table=None):
+    """Basic structural problems (see :func:`_structural_issue`), plus,
+    when ``rule_set`` (and ``asset_group_table``/``asset_type_table``) are
+    given, every actual connection checked against its enabled Network
+    Rules of type "connectivity" (see :func:`_rule_violations_for`). With
+    no rules of that type defined at all, nothing is restricted (see
+    ``RuleSet.connection_is_allowed``), same as before this existed.
+    Returns a list of ``{"severity", "message", "table", "fid"}`` dicts;
+    empty means clean."""
     from qgis.core import QgsWkbTypes
     graph = build_coincidence_graph(layers_by_table, tolerance)
+    check_rules = rule_set is not None and asset_group_table is not None and asset_type_table is not None
     issues = []
+    checked_pairs = set()
     for table_name, layer in layers_by_table.items():
         is_line = layer.geometryType() == QgsWkbTypes.GeometryType.LineGeometry
         for feature in layer.getFeatures():
             points = connection_points(feature.geometry())
             if not points:
                 continue
-            connected_any = bool(logical_connections_of(associations_layer, table_name, feature.id()))
-            unconnected_points = [p for p in points
-                                 if len(graph.get(_snap_key(p, tolerance), [])) <= 1]
-            if not unconnected_points or connected_any and len(unconnected_points) < len(points):
-                continue
-            if is_line and len(unconnected_points) < len(points):
-                continue  # at least one end connects; a dangling other end alone isn't flagged here
-            if connected_any:
-                continue
-            message = ("has a dangling end with nothing connected to it" if is_line
-                      else "is not connected to anything")
-            issues.append({"severity": "warning", "message": f"{table_name} #{feature.id()} {message}",
-                          "table": table_name, "fid": feature.id()})
+            fid = feature.id()
+            issue = _structural_issue(table_name, fid, points, is_line, graph,
+                                      associations_layer, tolerance)
+            if issue is not None:
+                issues.append(issue)
+            if check_rules:
+                issues += _rule_violations_for(
+                    layer, table_name, fid, layers_by_table, associations_layer, graph, tolerance,
+                    rule_set, asset_group_table, asset_type_table, checked_pairs)
     return issues
 
 

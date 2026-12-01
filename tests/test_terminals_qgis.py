@@ -115,12 +115,15 @@ class FeatureTerminalsTests(unittest.TestCase):
         self.at = self.layers["AssetTypes"]
         self.tc = self.layers["TerminalConfigurations"]
         self.assoc = self.layers["Associations"]
-        self.transformer_type = next(
-            f["asset_type_code"] for f in self.at.getFeatures()
+        transformer_row = next(
+            f for f in self.at.getFeatures()
             if f["network_class"] == "Device" and f["asset_type"] == "Pad Mounted")
-        self.fuse_type = next(
-            f["asset_type_code"] for f in self.at.getFeatures()
+        self.transformer_group, self.transformer_type = (
+            transformer_row["asset_group_code"], transformer_row["asset_type_code"])
+        fuse_row = next(
+            f for f in self.at.getFeatures()
             if f["network_class"] == "Device" and f["asset_type"] == "Fuse")
+        self.fuse_group, self.fuse_type = fuse_row["asset_group_code"], fuse_row["asset_type_code"]
 
     def _make_config(self):
         cs = TerminalConfigurationSet()
@@ -129,7 +132,8 @@ class FeatureTerminalsTests(unittest.TestCase):
         low = cs.add_terminal(config.id, "Low Side")
         cs.add_path(config.id, high.id, low.id, UPSTREAM_TO_DOWNSTREAM)
         T.save_terminal_configuration(self.tc, config)
-        T.assign_terminal_configuration(self.at, "Electric", "Device", self.transformer_type, config.id)
+        T.assign_terminal_configuration(self.at, "Electric", "Device",
+                                        self.transformer_group, self.transformer_type, config.id)
         return config, high, low
 
     def test_domain_and_class_of_table(self):
@@ -140,28 +144,45 @@ class FeatureTerminalsTests(unittest.TestCase):
 
     def test_asset_type_with_no_configuration_returns_none(self):
         self.assertIsNone(T.terminal_configuration_for_asset_type(
-            self.at, self.tc, "Electric", "Device", self.transformer_type))
+            self.at, self.tc, "Electric", "Device", self.transformer_group, self.transformer_type))
+
+    def test_asset_type_lookup_does_not_cross_into_another_groups_same_numbered_type(self):
+        # Every asset group's own type codes start at 1 independently, so
+        # the Transformer group's type 1 (Pad Mounted) and the Switch
+        # group's type 1 (Air Break) share the same number - a lookup that
+        # forgot to scope by asset_group_code would silently find whichever
+        # of the two came first, instead of raising "no such asset type".
+        air_break_group, air_break_type = next(
+            (f["asset_group_code"], f["asset_type_code"]) for f in self.at.getFeatures()
+            if f["network_class"] == "Device" and f["asset_type"] == "Air Break")
+        self.assertEqual(air_break_type, self.transformer_type)
+        self.assertNotEqual(air_break_group, self.transformer_group)
+        self.assertIsNone(T.asset_type_row(self.at, "Electric", "Device",
+                                          self.transformer_group, air_break_type + 100))
+        row = T.asset_type_row(self.at, "Electric", "Device", air_break_group, air_break_type)
+        self.assertEqual(row["asset_type"], "Air Break")
 
     def test_assigning_and_loading_a_configuration(self):
         config, high, low = self._make_config()
         loaded = T.terminal_configuration_for_asset_type(
-            self.at, self.tc, "Electric", "Device", self.transformer_type)
+            self.at, self.tc, "Electric", "Device", self.transformer_group, self.transformer_type)
         self.assertEqual(loaded.name, config.name)
         self.assertEqual({t.name for t in loaded.terminals}, {"High Side", "Low Side"})
         self.assertEqual(loaded.direction_from_to(high.id, low.id), "forward")
 
     def test_feature_without_an_assigned_type_or_type_has_no_configuration(self):
         config, _high, _low = self._make_config()
-        fuse_fid = _add_point(self.device, 0, 0, assettype=self.fuse_type)
+        fuse_fid = _add_point(self.device, 0, 0, assetgroup=self.fuse_group, assettype=self.fuse_type)
         self.assertIsNone(T.terminal_configuration_for_feature(
             self.device, self.at, self.tc, "Electric_Device", fuse_fid))
-        unset_fid = _add_point(self.device, 1, 1)  # no assettype at all
+        unset_fid = _add_point(self.device, 1, 1)  # no assetgroup/assettype at all
         self.assertIsNone(T.terminal_configuration_for_feature(
             self.device, self.at, self.tc, "Electric_Device", unset_fid))
 
     def test_feature_with_the_assigned_type_has_the_configuration(self):
         config, _high, _low = self._make_config()
-        transformer_fid = _add_point(self.device, 0, 0, assettype=self.transformer_type)
+        transformer_fid = _add_point(self.device, 0, 0, assetgroup=self.transformer_group,
+                                    assettype=self.transformer_type)
         found = T.terminal_configuration_for_feature(
             self.device, self.at, self.tc, "Electric_Device", transformer_fid)
         self.assertEqual(found.name, config.name)
@@ -172,7 +193,8 @@ class FeatureTerminalsTests(unittest.TestCase):
         T.save_terminal_configuration(self.tc, config)
         self.assertEqual(self.tc.featureCount(), 1)
         self.assertEqual(T.terminal_configuration_for_asset_type(
-            self.at, self.tc, "Electric", "Device", self.transformer_type).name, "Renamed")
+            self.at, self.tc, "Electric", "Device", self.transformer_group, self.transformer_type).name,
+            "Renamed")
 
     def test_delete_configuration(self):
         config, _high, _low = self._make_config()
@@ -181,8 +203,9 @@ class FeatureTerminalsTests(unittest.TestCase):
 
     def test_add_association_accepts_a_valid_terminal_pair(self):
         config, high, low = self._make_config()
-        transformer_fid = _add_point(self.device, 0, 0, assettype=self.transformer_type)
-        fuse_fid = _add_point(self.device, 1, 1, assettype=self.fuse_type)
+        transformer_fid = _add_point(self.device, 0, 0, assetgroup=self.transformer_group,
+                                    assettype=self.transformer_type)
+        fuse_fid = _add_point(self.device, 1, 1, assetgroup=self.fuse_group, assettype=self.fuse_type)
         A.add_association(self.assoc, A.CONNECTIVITY, self.device, transformer_fid,
                           self.device, fuse_fid, from_terminal=low.id,
                           asset_type_table=self.at, terminal_config_table=self.tc)
@@ -191,16 +214,17 @@ class FeatureTerminalsTests(unittest.TestCase):
 
     def test_add_association_rejects_an_unknown_terminal(self):
         config, high, low = self._make_config()
-        transformer_fid = _add_point(self.device, 0, 0, assettype=self.transformer_type)
-        fuse_fid = _add_point(self.device, 1, 1, assettype=self.fuse_type)
+        transformer_fid = _add_point(self.device, 0, 0, assetgroup=self.transformer_group,
+                                    assettype=self.transformer_type)
+        fuse_fid = _add_point(self.device, 1, 1, assetgroup=self.fuse_group, assettype=self.fuse_type)
         with self.assertRaises(A.AssociationError):
             A.add_association(self.assoc, A.CONNECTIVITY, self.device, transformer_fid,
                               self.device, fuse_fid, from_terminal=999,
                               asset_type_table=self.at, terminal_config_table=self.tc)
 
     def test_add_association_rejects_a_terminal_on_a_feature_with_no_configuration(self):
-        fuse_fid = _add_point(self.device, 0, 0, assettype=self.fuse_type)
-        other_fid = _add_point(self.device, 1, 1, assettype=self.fuse_type)
+        fuse_fid = _add_point(self.device, 0, 0, assetgroup=self.fuse_group, assettype=self.fuse_type)
+        other_fid = _add_point(self.device, 1, 1, assetgroup=self.fuse_group, assettype=self.fuse_type)
         with self.assertRaises(A.AssociationError):
             A.add_association(self.assoc, A.CONNECTIVITY, self.device, fuse_fid,
                               self.device, other_fid, from_terminal=1,

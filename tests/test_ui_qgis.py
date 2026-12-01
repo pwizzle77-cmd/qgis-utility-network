@@ -19,12 +19,14 @@ from qgis.core import (
 from qgis.gui import QgsMapCanvas
 from qgis.PyQt.QtWidgets import QMainWindow
 from qun_under_test.config.classification import starter_classification
+from qun_under_test.config.rules import CONSTRAINT
 from qun_under_test.core import associations as A
 from qun_under_test.core import session
 from qun_under_test.core.backend import GeoPackageTarget
 from qun_under_test.core.schema import create_utility_network
 from qun_under_test.plugin import UtilityNetworkPlugin
 from qun_under_test.ui.associations_panel import AssociationsPanel, _PickFeatureTool
+from qun_under_test.ui.rules_dialog import RulesDialog
 from qun_under_test.ui.terminal_config_dialog import TerminalConfigDialog
 from qun_under_test.ui.topology_dialog import TopologyDialog
 
@@ -133,21 +135,26 @@ class UiTests(unittest.TestCase):
         from qun_under_test.core import terminals as Tm
 
         at, tc = self.layers["AssetTypes"], self.layers["TerminalConfigurations"]
-        transformer_type = next(f["asset_type_code"] for f in at.getFeatures()
-                                if f["network_class"] == "Device" and f["asset_type"] == "Pad Mounted")
+        transformer_row = next(f for f in at.getFeatures()
+                               if f["network_class"] == "Device" and f["asset_type"] == "Pad Mounted")
+        transformer_group, transformer_type = (
+            transformer_row["asset_group_code"], transformer_row["asset_type_code"])
         cs = TerminalConfigurationSet()
         config = cs.add("Transformer")
         high = cs.add_terminal(config.id, "High Side", is_upstream=True)
         low = cs.add_terminal(config.id, "Low Side")
         cs.add_path(config.id, high.id, low.id, UPSTREAM_TO_DOWNSTREAM)
         Tm.save_terminal_configuration(tc, config)
-        Tm.assign_terminal_configuration(at, "Electric", "Device", transformer_type, config.id)
+        Tm.assign_terminal_configuration(at, "Electric", "Device", transformer_group,
+                                        transformer_type, config.id)
 
         panel = AssociationsPanel(self.iface, self.layers, self.layers["Associations"], at, tc)
         self.addCleanup(panel.stop)
         transformer = _add_point(self.device, 0, 0)
-        idx = self.device.fields().indexFromName("assettype")
-        self.device.dataProvider().changeAttributeValues({transformer: {idx: transformer_type}})
+        group_idx = self.device.fields().indexFromName("assetgroup")
+        type_idx = self.device.fields().indexFromName("assettype")
+        self.device.dataProvider().changeAttributeValues(
+            {transformer: {group_idx: transformer_group, type_idx: transformer_type}})
         fuse = _add_point(self.device, 1, 1)
         panel.type_combo.setCurrentText(A.CONNECTIVITY)
         panel._start_picking()
@@ -207,6 +214,59 @@ class UiTests(unittest.TestCase):
             dialog._remove_config()
         self.assertEqual(tc.featureCount(), 0)
         self.assertEqual(dialog.configs, {})
+
+    def test_rules_dialog_network_rule_add_toggle_and_remove_round_trip_to_the_table(self):
+        from unittest.mock import MagicMock, patch
+        from qgis.PyQt.QtWidgets import QDialog as _QDialog
+        dialog = RulesDialog(self.iface, self.layers)
+
+        fake_form = MagicMock()
+        fake_form.exec.return_value = _QDialog.DialogCode.Accepted
+        fake_form.values.return_value = dict(
+            rule_type=A.CONNECTIVITY, from_domain="Electric", from_class="Device",
+            from_asset_group="Transformer", from_asset_type=None,
+            to_domain="Electric", to_class="Device", to_asset_group="Switch", to_asset_type=None,
+            description="xfmr to switch", enabled=True)
+        with patch("qun_under_test.ui.rules_dialog._NetworkRuleForm", return_value=fake_form):
+            dialog._add_network_rule()
+        self.assertEqual(len(dialog.rule_set.network_rules), 1)
+        self.assertEqual(self.layers["NetworkRules"].featureCount(), 1)
+
+        dialog.network_list.setCurrentRow(0)
+        dialog._toggle_network_rule()
+        rule = next(iter(dialog.rule_set.network_rules.values()))
+        self.assertFalse(rule.enabled)
+        reloaded = list(self.layers["NetworkRules"].getFeatures())[0]
+        self.assertFalse(reloaded["enabled"])
+
+        dialog._remove_network_rule()
+        self.assertEqual(dialog.rule_set.network_rules, {})
+        self.assertEqual(self.layers["NetworkRules"].featureCount(), 0)
+
+    def test_rules_dialog_attribute_rule_applies_and_clears_a_real_constraint(self):
+        from unittest.mock import MagicMock, patch
+        from qgis.core import QgsFieldConstraints
+        from qgis.PyQt.QtWidgets import QDialog as _QDialog
+        dialog = RulesDialog(self.iface, self.layers)
+
+        fake_form = MagicMock()
+        fake_form.exec.return_value = _QDialog.DialogCode.Accepted
+        fake_form.values.return_value = dict(
+            kind=CONSTRAINT, domain="Electric", network_class="Device", asset_group=None,
+            asset_type=None, field_name="lifecyclestatus",
+            expression="\"lifecyclestatus\" IS NOT NULL", description="", enabled=True)
+        with patch("qun_under_test.ui.rules_dialog._AttributeRuleForm", return_value=fake_form):
+            dialog._add_attribute_rule()
+        self.assertEqual(self.layers["AttributeRules"].featureCount(), 1)
+
+        idx = self.device.fields().indexFromName("lifecyclestatus")
+        self.assertIn("lifecyclestatus", self.device.constraintExpression(idx))
+        self.assertTrue(self.device.fieldConstraints(idx)
+                        & QgsFieldConstraints.Constraint.ConstraintExpression)
+
+        dialog.attribute_list.setCurrentRow(0)
+        dialog._remove_attribute_rule()
+        self.assertEqual(self.device.constraintExpression(idx), "")
 
     def test_topology_dialog_lists_issues_and_clears_dirty_areas_on_validate(self):
         from qun_under_test.core.topology import DirtyAreaTracker

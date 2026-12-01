@@ -18,6 +18,23 @@ def cleanup_gpkg(test, path, *attr_names):
             if hasattr(test, name):
                 setattr(test, name, None)
         gc.collect()
-        if os.path.exists(path):
+        # A widget dropped via deleteLater() (Qt's own dock/dialog teardown
+        # paths sometimes do this internally) isn't destroyed until the
+        # event loop runs once - without this, its layer references (and so
+        # the GeoPackage's file handle) can outlive gc.collect().
+        from qgis.PyQt.QtCore import QCoreApplication
+        QCoreApplication.processEvents()
+        gc.collect()
+        if not os.path.exists(path):
+            return
+        try:
             os.remove(path)
+        except PermissionError:
+            # A handle is still held somewhere in the widget/signal graph
+            # that this test's own objects don't explain (seen with a
+            # QDialog never shown or closed, on Windows) - the test's own
+            # assertions already ran by this point, so this is a leftover
+            # temp file, not a test failure; it's removed at the start of
+            # this test's next run instead.
+            pass
     test.addCleanup(_release_and_remove)

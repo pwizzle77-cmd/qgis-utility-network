@@ -4,9 +4,9 @@ ArcGIS Utility Network concepts for QGIS - domain networks, asset groups/types,
 associations, topology, rules and tracing - over a schema in GeoPackage, PostGIS
 or SQL Server.
 
-This is a large build, done in phases. Current status: **Phase 3, Terminals
-& Terminal Configurations, on top of Phase 1's schema and Phase 2's
-Associations Framework / Network Topology Engine.**
+This is a large build, done in phases. Current status: **Phase 4, the
+Rules Engine, on top of Phase 1's schema, Phase 2's Associations Framework
+/ Network Topology Engine, and Phase 3's Terminals.**
 
 ## What works now
 
@@ -22,8 +22,9 @@ Associations Framework / Network Topology Engine.**
   - `AssetGroups` and `AssetTypes` lookup tables, filled with a starter
     classification for each industry picked (a few realistic groups/types per
     layer, not an exhaustive taxonomy - meant to be edited, not final)
-  - an `Associations` table (see below) and a `TerminalConfigurations`
-    table (see Terminals below)
+  - an `Associations` table (see below), a `TerminalConfigurations` table
+    (see Terminals below), and `NetworkRules`/`AttributeRules` tables (see
+    Rules below)
   - every layer's `assetgroup`/`assettype` fields wired as cascading
     dropdowns against those lookup tables (Asset Type only offers the types
     of whichever Asset Group is currently chosen)
@@ -60,12 +61,36 @@ Associations Framework / Network Topology Engine.**
   terminal on that side the connection actually uses, and saves the choice
   on the association (`from_terminal`/`to_terminal`); a feature with no
   terminal configuration is skipped, exactly as before this phase.
+- **Rules Manager** (Plugins menu), two tabs:
+  - **Network Rules**: which (domain, class, asset group, asset type) may
+    connect, contain, or attach to which other one - either end can leave
+    the group/type blank to mean "any". With no enabled rule of a given
+    type defined at all, nothing of that type is restricted (so adding your
+    first containment rule doesn't suddenly require one for every existing
+    connectivity association too). Adding a connectivity association in the
+    **Associations Panel** now checks it against these; **Validate
+    Topology** checks every actual connection (coincident or explicit)
+    against them too, flagging one nothing permits as an **error**, not a
+    warning - unlike an unfinished edit, it's already wrong.
+  - **Attribute Rules**: a field must satisfy a QGIS expression
+    (**constraint**) or gets recomputed from one (**calculation**), scoped
+    to a domain/class and optionally one asset group/type. These aren't a
+    separate engine this plugin runs itself - a constraint becomes a real
+    field constraint expression on the layer (QGIS's own form validation
+    blocks a bad save); a calculation becomes a real default-value
+    expression with "apply on update" (QGIS recomputes it on every edit).
+    Several scoped rules can share one field without fighting over it: each
+    is guarded to its own asset group/type so an out-of-scope feature skips
+    it automatically.
+  - Enable/disable either kind without deleting it; **Export…**/**Import…**
+    the whole rule set as JSON.
 
 ## Known limitations of this phase
 
-- Validation is structural only (isolated features, dangling line ends).
-  There's no Rules Engine yet (section 5), so it can't tell you a
-  connection type isn't *allowed* - only that nothing connects at all.
+- Network and Attribute Rules are typed by hand (domain/class/asset group/
+  type as plain text in the Rules Manager's Add/Edit forms) - there's no
+  live picker fed from the actual classification yet, so a typo just means
+  the rule silently never matches anything.
 - Choosing a terminal is a dropdown prompt, not true on-map snapping to a
   terminal's own position (the spec's "visual terminal editing"). There's
   also no flow-direction computation yet that actually *uses* a
@@ -86,9 +111,9 @@ Associations Framework / Network Topology Engine.**
   with auto-incrementing keys (the normal case), but a feature id reused
   after a row is deleted and the table vacuumed would point an old
   association at the wrong feature.
-- No dedicated Classification Manager dialog, Rules Engine, Tiers/
-  Subnetworks, Tracing, or any of the later sections of the original spec
-  yet. Those are later phases.
+- No dedicated Classification Manager dialog, Tiers/Subnetworks, Tracing,
+  or any of the later sections of the original spec yet. Those are later
+  phases.
 
 ## Development
 

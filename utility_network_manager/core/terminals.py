@@ -35,10 +35,16 @@ def _quoted(text: str) -> str:
     return text.replace("'", "''")
 
 
-def _asset_type_row(asset_type_table, domain_network: str, network_class: str, asset_type_code: int):
+def asset_type_row(asset_type_table, domain_network: str, network_class: str,
+                   asset_group_code: int, asset_type_code: int):
+    """The one AssetTypes row this names - asset type codes are only unique
+    *within* their own asset group (``AssetGroup.next_type_code()`` starts
+    every group at 1), so leaving ``asset_group_code`` out would match
+    whichever other group's type happens to share that same number."""
     from qgis.core import QgsFeatureRequest
     expr = (f"\"domain_network\" = '{_quoted(domain_network)}' AND "
            f"\"network_class\" = '{_quoted(network_class)}' AND "
+           f"\"asset_group_code\" = {asset_group_code} AND "
            f"\"asset_type_code\" = {asset_type_code}")
     for feature in asset_type_table.getFeatures(QgsFeatureRequest().setFilterExpression(expr)):
         return feature
@@ -56,11 +62,13 @@ def _config_from_row(feature) -> TerminalConfiguration:
 
 def terminal_configuration_for_asset_type(asset_type_table, terminal_config_table,
                                           domain_network: str, network_class: str,
-                                          asset_type_code: int) -> TerminalConfiguration | None:
+                                          asset_group_code: int, asset_type_code: int,
+                                          ) -> TerminalConfiguration | None:
     """The configuration assigned to this asset type, or ``None`` if it has
     none (every feature of it is then a single, unterminaled connection
     point, as before this phase)."""
-    row = _asset_type_row(asset_type_table, domain_network, network_class, asset_type_code)
+    row = asset_type_row(asset_type_table, domain_network, network_class,
+                         asset_group_code, asset_type_code)
     if row is None or row["terminal_config_id"] is None:
         return None
     from qgis.core import QgsFeatureRequest
@@ -75,17 +83,17 @@ def terminal_configuration_for_feature(layer, asset_type_table, terminal_config_
                                        table_name: str, fid: int) -> TerminalConfiguration | None:
     """The Terminal Configuration of the feature ``fid`` in ``layer`` (whose
     table is named ``table_name``), or ``None`` if it has none, its asset
-    type isn't set, or ``table_name`` isn't a classified network class."""
+    group or type isn't set, or ``table_name`` isn't a classified network class."""
     parsed = domain_and_class_of_table(table_name)
     if parsed is None:
         return None
     feature = layer.getFeature(fid)
-    if not feature.isValid() or feature["assettype"] is None:
+    if not feature.isValid() or feature["assetgroup"] is None or feature["assettype"] is None:
         return None
     domain_network, network_class = parsed
     return terminal_configuration_for_asset_type(
         asset_type_table, terminal_config_table, domain_network, network_class,
-        int(feature["assettype"]))
+        int(feature["assetgroup"]), int(feature["assettype"]))
 
 
 # ------------------------------------------------------------ persistence
@@ -130,11 +138,13 @@ def delete_terminal_configuration(terminal_config_table, config_id: int):
 
 
 def assign_terminal_configuration(asset_type_table, domain_network: str, network_class: str,
-                                  asset_type_code: int, config_id: int | None):
+                                  asset_group_code: int, asset_type_code: int, config_id: int | None):
     """Set (or clear, with ``config_id=None``) the asset type's terminal configuration."""
-    row = _asset_type_row(asset_type_table, domain_network, network_class, asset_type_code)
+    row = asset_type_row(asset_type_table, domain_network, network_class,
+                         asset_group_code, asset_type_code)
     if row is None:
-        raise ValueError(f"no such asset type: {domain_network}/{network_class}/{asset_type_code}")
+        raise ValueError(f"no such asset type: {domain_network}/{network_class}/"
+                        f"{asset_group_code}/{asset_type_code}")
     provider = asset_type_table.dataProvider()
     idx = asset_type_table.fields().indexFromName("terminal_config_id")
     ok = provider.changeAttributeValues({row.id(): {idx: config_id}})

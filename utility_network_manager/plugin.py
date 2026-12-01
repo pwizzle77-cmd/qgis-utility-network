@@ -30,6 +30,8 @@ class UtilityNetworkPlugin:
             icon, util.tr("Validate Topology…"), self.validate_topology)
         self.terminal_config_action = self._add_action(
             icon, util.tr("Terminal Configurations…"), self.edit_terminal_configurations)
+        self.rules_action = self._add_action(
+            icon, util.tr("Rules Manager…"), self.edit_rules)
 
     def unload(self):
         for action in self.actions:
@@ -73,6 +75,12 @@ class UtilityNetworkPlugin:
             self.dirty_tracker = DirtyAreaTracker(spatial_layers(layers_by_table))
         return self.dirty_tracker
 
+    def _load_rule_set(self, layers_by_table):
+        if "NetworkRules" not in layers_by_table or "AttributeRules" not in layers_by_table:
+            return None
+        from .core.rules import load_rule_set
+        return load_rule_set(layers_by_table["NetworkRules"], layers_by_table["AttributeRules"])
+
     # --------------------------------------------------------------- actions
     def create_new_network(self):
         from .ui.new_network_dialog import NewNetworkDialog
@@ -89,7 +97,8 @@ class UtilityNetworkPlugin:
         from .ui.associations_panel import associations_panel
         self.associations_panel_widget = associations_panel(
             self.iface, layers, layers["Associations"],
-            layers.get("AssetTypes"), layers.get("TerminalConfigurations"))
+            layers.get("AssetTypes"), layers.get("TerminalConfigurations"),
+            layers.get("AssetGroups"), self._load_rule_set(layers))
 
     def validate_topology(self):
         layers = self._active_network_layers()
@@ -97,7 +106,8 @@ class UtilityNetworkPlugin:
             return
         tracker = self._ensure_dirty_tracker(layers)
         from .ui.topology_dialog import TopologyDialog
-        TopologyDialog(self.iface, layers, layers["Associations"], tracker).exec()
+        TopologyDialog(self.iface, layers, layers["Associations"], tracker,
+                       self._load_rule_set(layers)).exec()
 
     def edit_terminal_configurations(self):
         layers = self._active_network_layers()
@@ -105,3 +115,10 @@ class UtilityNetworkPlugin:
             return
         from .ui.terminal_config_dialog import TerminalConfigDialog
         TerminalConfigDialog(self.iface, layers["TerminalConfigurations"]).exec()
+
+    def edit_rules(self):
+        layers = self._active_network_layers()
+        if layers is None:
+            return
+        from .ui.rules_dialog import RulesDialog
+        RulesDialog(self.iface, layers).exec()

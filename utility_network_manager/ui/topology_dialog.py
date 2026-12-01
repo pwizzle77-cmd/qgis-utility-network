@@ -1,7 +1,8 @@
 """Validate Topology dialog: runs the topology engine's structural checks
-over the active network and lists what it found - part of section 4 of the
-plugin's spec. Not rule validation (section 5 doesn't exist yet): a feature
-listed here may still be fine mid-edit, so these are reported as warnings.
+(section 4) and, when the network has any enabled Network Rules, its rule
+checks too (section 5) - and lists what it found. A structural issue is a
+warning (a feature may simply not be finished yet); a rule violation is an
+error (unlike an unfinished edit, it's already wrong).
 """
 
 from qgis.PyQt.QtCore import Qt
@@ -18,13 +19,14 @@ REF_ROLE = Qt.ItemDataRole.UserRole
 
 class TopologyDialog(QDialog):
     def __init__(self, iface, layers_by_table: dict, associations_layer,
-                dirty_tracker=None, parent=None):
+                dirty_tracker=None, rule_set=None, parent=None):
         super().__init__(parent or iface.mainWindow())
         self.iface = iface
         self.canvas = iface.mapCanvas()
         self.layers_by_table = layers_by_table
         self.associations_layer = associations_layer
         self.dirty_tracker = dirty_tracker
+        self.rule_set = rule_set
         self.setWindowTitle(util.tr("Validate Topology"))
         self.setMinimumSize(480, 360)
 
@@ -76,17 +78,23 @@ class TopologyDialog(QDialog):
 
     def validate(self):
         spatial = session.spatial_layers(self.layers_by_table)
-        issues = topology.validate_topology(spatial, self.associations_layer,
-                                           tolerance=self.tolerance_spin.value())
+        issues = topology.validate_topology(
+            spatial, self.associations_layer, tolerance=self.tolerance_spin.value(),
+            rule_set=self.rule_set, asset_group_table=self.layers_by_table.get("AssetGroups"),
+            asset_type_table=self.layers_by_table.get("AssetTypes"))
         self.list.clear()
         for issue in issues:
-            item = QListWidgetItem(f"⚠ {issue['message']}")
+            mark = "⚠" if issue["severity"] == "warning" else "⛔"
+            item = QListWidgetItem(f"{mark} {issue['message']}")
             item.setData(REF_ROLE, (issue["table"], issue["fid"]))
             self.list.addItem(item)
+        errors = sum(1 for i in issues if i["severity"] == "error")
+        warnings = len(issues) - errors
         self.summary_label.setText(
             util.tr("No issues found.") if not issues
-            else util.tr("{} issue(s) found - see below. These are warnings: a feature "
-                       "flagged here may simply not be finished yet.").format(len(issues)))
+            else util.tr("{} error(s), {} warning(s) - see below. A warning may simply not be "
+                       "finished yet; an error is a connection no network rule permits."
+                       ).format(errors, warnings))
         if self.dirty_tracker is not None:
             self.dirty_tracker.clear()
         self._update_dirty_label()

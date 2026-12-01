@@ -80,7 +80,8 @@ class AssociationsPanel(QDockWidget):
     """Shows and edits the associations of the selected feature."""
 
     def __init__(self, iface, layers_by_table: dict, associations_layer,
-                asset_type_table=None, terminal_config_table=None):
+                asset_type_table=None, terminal_config_table=None,
+                asset_group_table=None, rule_set=None):
         super().__init__(util.tr("Associations"), iface.mainWindow())
         self.setObjectName(OBJECT_NAME)
         self.iface = iface
@@ -89,6 +90,8 @@ class AssociationsPanel(QDockWidget):
         self.associations_layer = associations_layer
         self.asset_type_table = asset_type_table
         self.terminal_config_table = terminal_config_table
+        self.asset_group_table = asset_group_table
+        self.rule_set = rule_set
         self.current = None  # (table_name, fid) of the feature shown
         self._pending_from = None
         self._tool = None
@@ -243,7 +246,8 @@ class AssociationsPanel(QDockWidget):
                              self.layers_by_table[table_name], fid,
                              from_terminal=from_terminal, to_terminal=to_terminal,
                              asset_type_table=self.asset_type_table,
-                             terminal_config_table=self.terminal_config_table)
+                             terminal_config_table=self.terminal_config_table,
+                             asset_group_table=self.asset_group_table, rule_set=self.rule_set)
         except A.AssociationError as err:
             self.status_label.setText(util.tr("Could not add it: {}").format(err))
             QMessageBox.warning(self, util.tr("Associations"), str(err))
@@ -285,10 +289,12 @@ class AssociationsPanel(QDockWidget):
 
 
 def associations_panel(iface, layers_by_table: dict, associations_layer,
-                       asset_type_table=None, terminal_config_table=None):
+                       asset_type_table=None, terminal_config_table=None,
+                       asset_group_table=None, rule_set=None):
     """Create and dock the Associations panel. Call ``.stop()`` on the
     result before removing it (see ``UtilityNetworkPlugin.unload``)."""
     panel = AssociationsPanel(iface, layers_by_table, associations_layer,
-                             asset_type_table, terminal_config_table)
+                             asset_type_table, terminal_config_table,
+                             asset_group_table, rule_set)
     iface.mainWindow().addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, panel)
     return panel
