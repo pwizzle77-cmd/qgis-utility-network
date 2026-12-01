@@ -190,6 +190,23 @@ def logical_connections_of(associations_layer, table_name: str, fid: int):
            + _other_end(rows, table_name, fid, "to", "from"))
 
 
+def connectivity_terminals_between(associations_layer, table_a: str, fid_a: int,
+                                   table_b: str, fid_b: int):
+    """``(from_table, from_fid, to_table, to_fid, from_terminal, to_terminal)``
+    of the connectivity association between these two features (either
+    order), or ``None`` if there isn't one. Used by the Tracing Framework
+    to resolve flow direction from the terminals each side actually used."""
+    expr = (f"\"association_type\" = '{CONNECTIVITY}' AND "
+           f"((\"from_table\" = '{_quoted(table_a)}' AND \"from_fid\" = {fid_a} AND "
+           f"\"to_table\" = '{_quoted(table_b)}' AND \"to_fid\" = {fid_b}) OR "
+           f"(\"from_table\" = '{_quoted(table_b)}' AND \"from_fid\" = {fid_b} AND "
+           f"\"to_table\" = '{_quoted(table_a)}' AND \"to_fid\" = {fid_a}))")
+    for feature in _rows_where(associations_layer, expr):
+        return (feature["from_table"], feature["from_fid"], feature["to_table"], feature["to_fid"],
+               feature["from_terminal"], feature["to_terminal"])
+    return None
+
+
 def containment_tree(associations_layer, table_name: str, fid: int, _seen=None):
     """``{"table": ..., "fid": ..., "content": [...]}``, recursively, for
     everything ``(table_name, fid)`` contains, directly or through another

@@ -33,7 +33,7 @@ def connection_points(geometry):
     return []
 
 
-def _snap_key(point, tolerance: float):
+def snap_key(point, tolerance: float):
     """Point coordinates rounded to ``tolerance``, so two vertices within it
     of each other land on the same key. ``tolerance`` 0 means exact match."""
     if tolerance <= 0:
@@ -51,7 +51,7 @@ def build_coincidence_graph(layers_by_table: dict, tolerance: float = 0.0) -> di
     for table_name, layer in layers_by_table.items():
         for feature in layer.getFeatures():
             for point in connection_points(feature.geometry()):
-                graph.setdefault(_snap_key(point, tolerance), []).append((table_name, feature.id()))
+                graph.setdefault(snap_key(point, tolerance), []).append((table_name, feature.id()))
     return graph
 
 
@@ -63,7 +63,7 @@ def coincident_neighbors(graph: dict, layers_by_table: dict, table_name: str, fi
     geometry = layer.getFeature(fid).geometry()
     neighbors = set()
     for point in connection_points(geometry):
-        for other in graph.get(_snap_key(point, tolerance), ()):
+        for other in graph.get(snap_key(point, tolerance), ()):
             if other != (table_name, fid):
                 neighbors.add(other)
     return neighbors
@@ -85,7 +85,7 @@ def _structural_issue(table_name, fid, points, is_line, graph, associations_laye
     feature flagged here may still be perfectly valid mid-edit (the next
     click might connect it)."""
     connected_any = bool(logical_connections_of(associations_layer, table_name, fid))
-    unconnected_points = [p for p in points if len(graph.get(_snap_key(p, tolerance), [])) <= 1]
+    unconnected_points = [p for p in points if len(graph.get(snap_key(p, tolerance), [])) <= 1]
     if not unconnected_points or (connected_any and len(unconnected_points) < len(points)):
         return None
     if is_line and len(unconnected_points) < len(points):

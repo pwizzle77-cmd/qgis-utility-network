@@ -4,10 +4,10 @@ ArcGIS Utility Network concepts for QGIS - domain networks, asset groups/types,
 associations, topology, rules and tracing - over a schema in GeoPackage, PostGIS
 or SQL Server.
 
-This is a large build, done in phases. Current status: **Phase 5, Tiers,
-Subnetworks & Controllers, on top of Phase 1's schema, Phase 2's
-Associations Framework / Network Topology Engine, Phase 3's Terminals, and
-Phase 4's Rules Engine.**
+This is a large build, done in phases. Current status: **Phase 6, the
+Advanced Tracing Framework, on top of Phase 1's schema, Phase 2's
+Associations Framework / Network Topology Engine, Phase 3's Terminals,
+Phase 4's Rules Engine, and Phase 5's Tiers, Subnetworks & Controllers.**
 
 ## What works now
 
@@ -96,6 +96,19 @@ Phase 4's Rules Engine.**
   subnetwork, replaced in place on the next update, never duplicated). A
   subnetwork starts, and stays, "dirty" until its next update; adding or
   removing a controller marks it dirty again.
+- **Run A Trace** (Plugins menu): pick a trace type - **Connected** (every-
+  thing reachable), **Isolation** (the same, meant to be bounded by
+  barriers - see below), **Upstream**/**Downstream** (follows the flow
+  direction declared on a connectivity association's terminals, passing
+  through freely wherever that isn't known - a coincident connection, or
+  no terminal recorded), or **Shortest Path** (between exactly two starting
+  points) - add one or more starting points (click the map), optionally
+  one or more **barriers** (also click the map: the trace reaches a
+  barrier feature but doesn't trace past it) and a filter expression (a
+  feature failing it is skipped entirely), then **Run Trace**. The result
+  is selected on the map, layer by layer. **Function Summary** then
+  computes count/sum/min/max/average on one field of one table, over the
+  last trace's result.
 
 ## Known limitations of this phase
 
@@ -104,19 +117,32 @@ Phase 4's Rules Engine.**
   live picker fed from the actual classification yet, so a typo just means
   the rule silently never matches anything. Tiers' domain network is typed
   by hand the same way.
-- A subnetwork's summary is a feature count and total line length only -
-  no "function summaries" (count/sum/average/min/max on an arbitrary
-  numeric field) yet; that's part of the Tracing Framework, a later phase,
-  which this phase's trace also doesn't yet expose barriers, filters, or
-  any of the other trace options from - it's the one fixed "everything
-  connected to the controller(s)" trace a subnetwork update needs.
-- No "activate a subnetwork for display" (filtering what's shown on the
-  map to just this subnetwork); that's a Visualization-phase concern.
-- Choosing a terminal is a dropdown prompt, not true on-map snapping to a
-  terminal's own position (the spec's "visual terminal editing"). There's
-  also no flow-direction computation yet that actually *uses* a
-  configuration's declared directions - that's for the Tracing phase to
-  build on top of `TerminalConfiguration.direction_from_to()`.
+- A subnetwork's own Update still runs its one fixed "everything connected
+  to the controller(s)" trace (Phase 5), not a configurable one - it isn't
+  built on top of this phase's `run_trace()`, so a subnetwork can't yet be
+  bounded by a barrier the way **Run A Trace** can.
+- No "activate a subnetwork/trace result for display" (filtering what's
+  shown on the map rather than just selecting it); that's a Visualization-
+  phase concern.
+- Choosing a terminal when adding a connectivity association is still a
+  dropdown prompt, not true on-map snapping to a terminal's own position
+  (the spec's "visual terminal editing").
+- Upstream/Downstream only restricts a trace where the connecting
+  association actually recorded both sides' terminals *and* exactly one of
+  those terminals is marked upstream; a coincident connection, an
+  association with no terminal choice, or terminals that don't resolve to
+  one upstream/one downstream side, are all passed through in either
+  direction - so a trace with no terminals configured anywhere behaves
+  like a Connected trace, same as before this phase.
+- The coincidence graph treats every feature sharing a vertex as mutually
+  adjacent (needed so e.g. three pipes meeting with no device between them
+  still read as connected) - so without an explicit barrier, a trace can
+  hop directly from one line to another at a junction without passing
+  through whatever device sits there. A barrier placed on that device
+  does force the trace through it (and no further), which is what fixing
+  this for barriers specifically required.
+- A trace, and its function summary, are read-only and one-off - neither
+  is saved, unlike a Subnetwork.
 - The cascading dropdown widget setup is applied to the in-memory layer
   objects when the network is created and added to the current project; it's
   stored with your project (`.qgz`/`.qgs`) once you save it, but isn't yet
@@ -132,9 +158,10 @@ Phase 4's Rules Engine.**
   with auto-incrementing keys (the normal case), but a feature id reused
   after a row is deleted and the table vacuumed would point an old
   association at the wrong feature.
-- No dedicated Classification Manager dialog, Advanced Tracing Framework,
-  or any of the later sections of the original spec yet. Those are later
-  phases.
+- No dedicated Classification Manager dialog, or any of sections 8-12 of
+  the original spec (editing tools/templates, visualization/diagrams,
+  admin/config UI, the processing toolbox, or the rest) yet. Those are
+  later phases.
 
 ## Development
 

@@ -323,6 +323,70 @@ class UiTests(unittest.TestCase):
             dialog._remove_tier()
         self.assertEqual(self.layers["Tiers"].featureCount(), 0)
 
+    def test_trace_dialog_connected_trace_selects_the_result_on_the_map(self):
+        from qun_under_test.ui.trace_dialog import TraceDialog
+        line = self.layers["Electric_Line"]
+        a = _add_point(self.device, 0, 0)
+        _add_line(line, [(0, 0), (10, 0)])
+        b = _add_point(self.device, 10, 0)
+        far = _add_point(self.device, 999, 999)
+
+        dialog = TraceDialog(self.iface, self.layers, self.layers["Associations"])
+        self.addCleanup(dialog.stop)
+
+        dialog._start_picking_start()
+        self.assertIs(self.canvas.mapTool(), dialog._tool)
+        dialog._on_start_picked("Electric_Device", a)
+        self.assertIsNone(dialog._tool)
+        self.assertEqual(dialog.start_list.count(), 1)
+
+        dialog._run_trace()
+        self.assertIn(b, self.device.selectedFeatureIds())
+        self.assertNotIn(far, self.device.selectedFeatureIds())
+        self.assertIn(a, self.device.selectedFeatureIds())
+
+        dialog.summary_table_combo.setCurrentText("Electric_Device")
+        dialog.summary_function_combo.setCurrentIndex(
+            dialog.summary_function_combo.findData("count"))
+        dialog._calculate_summary()
+        self.assertIn("2", dialog.summary_label.text())  # a and b are Device features, far is excluded
+
+    def test_trace_dialog_barrier_blocks_the_trace(self):
+        from qun_under_test.ui.trace_dialog import TraceDialog
+        line = self.layers["Electric_Line"]
+        a = _add_point(self.device, 0, 0)
+        _add_line(line, [(0, 0), (10, 0)])
+        b = _add_point(self.device, 10, 0)
+        _add_line(line, [(10, 0), (20, 0)])
+        c = _add_point(self.device, 20, 0)
+
+        dialog = TraceDialog(self.iface, self.layers, self.layers["Associations"])
+        self.addCleanup(dialog.stop)
+        dialog._start_picking_start()
+        dialog._on_start_picked("Electric_Device", a)
+        dialog._start_picking_barrier()
+        self.assertIs(self.canvas.mapTool(), dialog._tool)
+        dialog._on_barrier_picked("Electric_Device", b)
+        self.assertEqual(dialog.barrier_list.count(), 1)
+
+        dialog._run_trace()
+        self.assertNotIn(c, self.device.selectedFeatureIds())
+        self.assertIn("1 barrier(s) reached", dialog.status_label.text())
+
+    def test_trace_dialog_shortest_path_needs_exactly_two_points(self):
+        from unittest.mock import patch
+        from qun_under_test.ui.trace_dialog import TraceDialog
+        a = _add_point(self.device, 0, 0)
+        dialog = TraceDialog(self.iface, self.layers, self.layers["Associations"])
+        self.addCleanup(dialog.stop)
+        dialog.trace_type_combo.setCurrentIndex(
+            dialog.trace_type_combo.findData("shortest_path"))
+        dialog._on_start_picked("Electric_Device", a)
+        with patch("qun_under_test.ui.trace_dialog.QMessageBox.information") as info:
+            dialog._run_trace()  # only one starting point, too few for shortest path
+            info.assert_called_once()
+        self.assertIsNone(dialog._last_result)
+
     def test_topology_dialog_lists_issues_and_clears_dirty_areas_on_validate(self):
         from qun_under_test.core.topology import DirtyAreaTracker
         _add_point(self.device, 0, 0)  # isolated

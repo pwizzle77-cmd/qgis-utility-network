@@ -34,6 +34,8 @@ class UtilityNetworkPlugin:
             icon, util.tr("Rules Manager…"), self.edit_rules)
         self.subnetworks_action = self._add_action(
             icon, util.tr("Find Subnetworks…"), self.find_subnetworks)
+        self.trace_action = self._add_action(
+            icon, util.tr("Run A Trace…"), self.run_trace)
 
     def unload(self):
         for action in self.actions:
@@ -131,5 +133,15 @@ class UtilityNetworkPlugin:
             return
         from .ui.subnetworks_dialog import SubnetworksDialog
         dialog = SubnetworksDialog(self.iface, layers, layers["Associations"])
+        dialog.exec()
+        dialog.stop()
+
+    def run_trace(self):
+        layers = self._active_network_layers()
+        if layers is None:
+            return
+        from .ui.trace_dialog import TraceDialog
+        dialog = TraceDialog(self.iface, layers, layers["Associations"],
+                             layers.get("AssetTypes"), layers.get("TerminalConfigurations"))
         dialog.exec()
         dialog.stop()
