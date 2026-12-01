@@ -25,6 +25,7 @@ from qun_under_test.core.backend import GeoPackageTarget
 from qun_under_test.core.schema import create_utility_network
 from qun_under_test.plugin import UtilityNetworkPlugin
 from qun_under_test.ui.associations_panel import AssociationsPanel, _PickFeatureTool
+from qun_under_test.ui.terminal_config_dialog import TerminalConfigDialog
 from qun_under_test.ui.topology_dialog import TopologyDialog
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -125,6 +126,87 @@ class UiTests(unittest.TestCase):
         self.assertIsNone(panel._tool)
         self.assertEqual(A.contents_of(self.layers["Associations"], "Electric_Assembly", pole),
                          [("Electric_Device", transformer)])
+
+    def test_connectivity_pick_flow_prompts_for_terminals_when_the_asset_type_has_them(self):
+        from unittest.mock import patch
+        from qun_under_test.config.terminals import TerminalConfigurationSet, UPSTREAM_TO_DOWNSTREAM
+        from qun_under_test.core import terminals as Tm
+
+        at, tc = self.layers["AssetTypes"], self.layers["TerminalConfigurations"]
+        transformer_type = next(f["asset_type_code"] for f in at.getFeatures()
+                                if f["network_class"] == "Device" and f["asset_type"] == "Pad Mounted")
+        cs = TerminalConfigurationSet()
+        config = cs.add("Transformer")
+        high = cs.add_terminal(config.id, "High Side", is_upstream=True)
+        low = cs.add_terminal(config.id, "Low Side")
+        cs.add_path(config.id, high.id, low.id, UPSTREAM_TO_DOWNSTREAM)
+        Tm.save_terminal_configuration(tc, config)
+        Tm.assign_terminal_configuration(at, "Electric", "Device", transformer_type, config.id)
+
+        panel = AssociationsPanel(self.iface, self.layers, self.layers["Associations"], at, tc)
+        self.addCleanup(panel.stop)
+        transformer = _add_point(self.device, 0, 0)
+        idx = self.device.fields().indexFromName("assettype")
+        self.device.dataProvider().changeAttributeValues({transformer: {idx: transformer_type}})
+        fuse = _add_point(self.device, 1, 1)
+        panel.type_combo.setCurrentText(A.CONNECTIVITY)
+        panel._start_picking()
+
+        with patch("qun_under_test.ui.associations_panel.QInputDialog.getItem",
+                  return_value=("Low Side", True)):
+            panel._on_picked("Electric_Device", transformer)
+            panel._on_picked("Electric_Device", fuse)
+
+        rows = A.associations_for(self.layers["Associations"], "Electric_Device", transformer, A.CONNECTIVITY)
+        self.assertEqual(len(rows), 1)
+        feature = next(self.layers["Associations"].getFeatures())
+        self.assertEqual(feature["from_terminal"], low.id)
+
+    def test_terminal_config_dialog_create_edit_and_delete_round_trips_to_the_table(self):
+        from unittest.mock import patch
+        tc = self.layers["TerminalConfigurations"]
+        dialog = TerminalConfigDialog(self.iface, tc)
+        self.assertEqual(len(dialog.configs), 0)
+
+        with patch("qun_under_test.ui.terminal_config_dialog.QInputDialog.getText",
+                  return_value=("Transformer", True)):
+            dialog._add_config()
+        self.assertEqual([c.name for c in dialog.configs.values()], ["Transformer"])
+        config_id = dialog.current_id
+
+        with patch("qun_under_test.ui.terminal_config_dialog.QInputDialog.getText",
+                  side_effect=[("High Side", True), ("Low Side", True)]):
+            dialog._add_terminal()
+            dialog.upstream_check.setChecked(False)
+            dialog._add_terminal()
+        self.assertEqual({t.name for t in dialog._current().terminals}, {"High Side", "Low Side"})
+
+        dialog.from_combo.setCurrentIndex(0)
+        dialog.to_combo.setCurrentIndex(1)
+        dialog.direction_combo.setCurrentText("upstream_to_downstream")
+        dialog._add_path()
+        self.assertEqual(len(dialog._current().paths), 1)
+
+        from qun_under_test.core import terminals as Tm
+        saved = Tm.load_terminal_configurations(tc)
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(len(saved[config_id].terminals), 2)
+        self.assertEqual(len(saved[config_id].paths), 1)
+
+        dialog.path_list.setCurrentRow(0)
+        dialog._remove_path()
+        self.assertEqual(dialog._current().paths, [])
+
+        dialog.terminal_list.setCurrentRow(0)
+        dialog._remove_terminal()
+        self.assertEqual(len(dialog._current().terminals), 1)
+
+        from qgis.PyQt.QtWidgets import QMessageBox
+        with patch("qun_under_test.ui.terminal_config_dialog.QMessageBox.question",
+                  return_value=QMessageBox.StandardButton.Yes):
+            dialog._remove_config()
+        self.assertEqual(tc.featureCount(), 0)
+        self.assertEqual(dialog.configs, {})
 
     def test_topology_dialog_lists_issues_and_clears_dirty_areas_on_validate(self):
         from qun_under_test.core.topology import DirtyAreaTracker

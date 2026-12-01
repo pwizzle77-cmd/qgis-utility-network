@@ -28,6 +28,8 @@ class UtilityNetworkPlugin:
             icon, util.tr("Associations Panel"), self.show_associations_panel)
         self.validate_action = self._add_action(
             icon, util.tr("Validate Topology…"), self.validate_topology)
+        self.terminal_config_action = self._add_action(
+            icon, util.tr("Terminal Configurations…"), self.edit_terminal_configurations)
 
     def unload(self):
         for action in self.actions:
@@ -86,7 +88,8 @@ class UtilityNetworkPlugin:
             return
         from .ui.associations_panel import associations_panel
         self.associations_panel_widget = associations_panel(
-            self.iface, layers, layers["Associations"])
+            self.iface, layers, layers["Associations"],
+            layers.get("AssetTypes"), layers.get("TerminalConfigurations"))
 
     def validate_topology(self):
         layers = self._active_network_layers()
@@ -95,3 +98,10 @@ class UtilityNetworkPlugin:
         tracker = self._ensure_dirty_tracker(layers)
         from .ui.topology_dialog import TopologyDialog
         TopologyDialog(self.iface, layers, layers["Associations"], tracker).exec()
+
+    def edit_terminal_configurations(self):
+        layers = self._active_network_layers()
+        if layers is None:
+            return
+        from .ui.terminal_config_dialog import TerminalConfigDialog
+        TerminalConfigDialog(self.iface, layers["TerminalConfigurations"]).exec()

@@ -42,10 +42,26 @@ def _find(associations_layer, association_type, from_table, from_fid, to_table, 
     return None
 
 
+def _validate_terminal(config, terminal_id, table_name: str):
+    if terminal_id is None:
+        return
+    if config is None:
+        raise AssociationError(f"{table_name}'s asset type has no terminal configuration")
+    if config.terminal(terminal_id) is None:
+        raise AssociationError(f"{table_name}'s terminal configuration has no terminal {terminal_id}")
+
+
 def add_association(associations_layer, association_type: str,
-                    from_layer, from_fid: int, to_layer, to_fid: int):
+                    from_layer, from_fid: int, to_layer, to_fid: int,
+                    from_terminal: int | None = None, to_terminal: int | None = None,
+                    asset_type_table=None, terminal_config_table=None):
     """Create an association; raises :class:`AssociationError` if either
-    feature doesn't exist, they're the same feature, or it already exists."""
+    feature doesn't exist, they're the same feature, or it already exists.
+
+    ``from_terminal``/``to_terminal`` only apply to a connectivity
+    association, and only when ``asset_type_table`` and
+    ``terminal_config_table`` are also given, so the choice can be checked
+    against each feature's own asset type (see ``core/terminals.py``)."""
     if association_type not in ASSOCIATION_TYPES:
         raise AssociationError(
             f"{association_type!r} is not one of {', '.join(ASSOCIATION_TYPES)}")
@@ -58,6 +74,21 @@ def add_association(associations_layer, association_type: str,
     if _find(associations_layer, association_type, from_layer.name(), from_fid,
             to_layer.name(), to_fid) is not None:
         raise AssociationError("that association already exists")
+    if from_terminal is not None or to_terminal is not None:
+        if association_type != CONNECTIVITY:
+            raise AssociationError("a terminal only applies to a connectivity association")
+        if asset_type_table is None or terminal_config_table is None:
+            raise AssociationError(
+                "checking a terminal choice needs the asset type and terminal configuration tables")
+        from .terminals import terminal_configuration_for_feature
+        _validate_terminal(
+            terminal_configuration_for_feature(
+                from_layer, asset_type_table, terminal_config_table, from_layer.name(), from_fid),
+            from_terminal, from_layer.name())
+        _validate_terminal(
+            terminal_configuration_for_feature(
+                to_layer, asset_type_table, terminal_config_table, to_layer.name(), to_fid),
+            to_terminal, to_layer.name())
 
     from qgis.core import QgsFeature
     feature = QgsFeature(associations_layer.fields())
@@ -66,6 +97,8 @@ def add_association(associations_layer, association_type: str,
     feature.setAttribute("from_fid", from_fid)
     feature.setAttribute("to_table", to_layer.name())
     feature.setAttribute("to_fid", to_fid)
+    feature.setAttribute("from_terminal", from_terminal)
+    feature.setAttribute("to_terminal", to_terminal)
     ok, _added = associations_layer.dataProvider().addFeatures([feature])
     if not ok:
         raise AssociationError(

@@ -19,6 +19,7 @@ from .backend import table_uri
 ASSET_GROUP_TABLE = "AssetGroups"
 ASSET_TYPE_TABLE = "AssetTypes"
 ASSOCIATIONS_TABLE = "Associations"
+TERMINAL_CONFIG_TABLE = "TerminalConfigurations"
 NONSPATIAL_CLASSES = {"JunctionObject": None, "EdgeObject": None}
 
 # Explicit (non-geometric) associations only: a "connectivity" row is for two
@@ -26,12 +27,20 @@ NONSPATIAL_CLASSES = {"JunctionObject": None, "EdgeObject": None}
 # connectivity) - coincident connectivity needs no row, the topology engine
 # finds it from the geometry itself. "containment": from = container, to =
 # content. "attachment": from = structure, to = the feature attached to it.
+# ``from_terminal``/``to_terminal`` are only meaningful on a "connectivity"
+# row, and only when both features' asset types have a terminal
+# configuration (config/terminals.py) - null otherwise.
 ASSOCIATION_TYPES = ("connectivity", "containment", "attachment")
-ASSOCIATION_FIELDS = ("association_type", "from_table", "from_fid", "to_table", "to_fid")
+ASSOCIATION_FIELDS = ("association_type", "from_table", "from_fid", "to_table", "to_fid",
+                     "from_terminal", "to_terminal")
 
 GROUP_TABLE_FIELDS = ("domain_network", "network_class", "asset_group_code", "asset_group")
+# terminal_config_id is nullable and not part of classification.type_rows():
+# every asset type starts with none, and an admin assigns one by editing the
+# AssetTypes table's own row, the same way the rest of the taxonomy is edited.
 TYPE_TABLE_FIELDS = ("domain_network", "network_class", "asset_group_code",
-                     "asset_type_code", "asset_type", "description")
+                     "asset_type_code", "asset_type", "description", "terminal_config_id")
+TERMINAL_CONFIG_FIELDS = ("config_id", "name", "terminals_json", "paths_json")
 
 GEOMETRY_QGIS_TYPE = {"point": "Point", "line": "LineString", "polygon": "Polygon", None: "None"}
 
@@ -90,6 +99,7 @@ def create_layer(target, table_name: str, geometry_type: str | None, crs,
 SYSTEM_FIELD_LENGTHS = {
     "domain_network": 64, "network_class": 64, "asset_group": 120, "asset_type": 120,
     "description": 255, "association_type": 32, "from_table": 64, "to_table": 64,
+    "name": 120, "terminals_json": 0, "paths_json": 0,
 }
 
 
@@ -167,6 +177,18 @@ def configure_classification_widgets(layer, group_table, type_table, domain_name
     layer.setEditorWidgetSetup(layer.fields().indexFromName("assettype"), type_setup)
 
 
+def configure_terminal_config_widget(type_table, terminal_config_table):
+    """Wire the AssetTypes table's own ``terminal_config_id`` field as a
+    dropdown of every defined terminal configuration, so an admin picks one
+    for an asset type the same way they edit the rest of the taxonomy."""
+    from qgis.core import QgsEditorWidgetSetup
+    setup = QgsEditorWidgetSetup("ValueRelation", {
+        "Layer": terminal_config_table.id(), "Key": "config_id", "Value": "name",
+        "OrderByValue": True, "AllowNull": True,
+    })
+    type_table.setEditorWidgetSetup(type_table.fields().indexFromName("terminal_config_id"), setup)
+
+
 def create_utility_network(target, classification: ClassificationSet, crs):
     """Create every table ``classification`` calls for on ``target``: the
     Asset Group / Asset Type lookup tables (filled with its rows), one
@@ -193,6 +215,11 @@ def create_utility_network(target, classification: ClassificationSet, crs):
     type_table = create_lookup_table(target, ASSET_TYPE_TABLE, TYPE_TABLE_FIELDS, first)
     made(type_table)
     fill_lookup_table(type_table, TYPE_TABLE_FIELDS, classification.type_rows())
+
+    terminal_config_table = create_lookup_table(
+        target, TERMINAL_CONFIG_TABLE, TERMINAL_CONFIG_FIELDS, first)
+    made(terminal_config_table)
+    configure_terminal_config_widget(type_table, terminal_config_table)
 
     made(create_lookup_table(target, ASSOCIATIONS_TABLE, ASSOCIATION_FIELDS, first))
 

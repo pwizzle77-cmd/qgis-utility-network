@@ -4,9 +4,9 @@ ArcGIS Utility Network concepts for QGIS - domain networks, asset groups/types,
 associations, topology, rules and tracing - over a schema in GeoPackage, PostGIS
 or SQL Server.
 
-This is a large build, done in phases. Current status: **Phase 2, the
-Associations Framework and a first pass at the Network Topology Engine, on
-top of Phase 1's schema.**
+This is a large build, done in phases. Current status: **Phase 3, Terminals
+& Terminal Configurations, on top of Phase 1's schema and Phase 2's
+Associations Framework / Network Topology Engine.**
 
 ## What works now
 
@@ -22,7 +22,8 @@ top of Phase 1's schema.**
   - `AssetGroups` and `AssetTypes` lookup tables, filled with a starter
     classification for each industry picked (a few realistic groups/types per
     layer, not an exhaustive taxonomy - meant to be edited, not final)
-  - an `Associations` table (see below)
+  - an `Associations` table (see below) and a `TerminalConfigurations`
+    table (see Terminals below)
   - every layer's `assetgroup`/`assettype` fields wired as cascading
     dropdowns against those lookup tables (Asset Type only offers the types
     of whichever Asset Group is currently chosen)
@@ -47,12 +48,29 @@ top of Phase 1's schema.**
   errors - a feature flagged here may simply not be finished yet. Tracks
   which areas have been edited since the last check (section 4's "dirty
   areas") and clears that each time you validate.
+- **Terminal Configurations** (Plugins menu): name a configuration, give it
+  terminals (e.g. a transformer's **High Side**/**Low Side**), and the valid
+  paths between them, each with a direction (one-way **upstream to
+  downstream**, or **bidirectional**). Assign a configuration to an asset
+  type by setting its `terminal_config_id` in the `AssetTypes` table - the
+  same way the rest of the taxonomy is edited, with a dropdown of every
+  configuration you've defined. Every feature of that asset type then has
+  those terminals. When the **Associations Panel** adds a connectivity
+  association and either feature's asset type has terminals, it asks which
+  terminal on that side the connection actually uses, and saves the choice
+  on the association (`from_terminal`/`to_terminal`); a feature with no
+  terminal configuration is skipped, exactly as before this phase.
 
 ## Known limitations of this phase
 
 - Validation is structural only (isolated features, dangling line ends).
   There's no Rules Engine yet (section 5), so it can't tell you a
   connection type isn't *allowed* - only that nothing connects at all.
+- Choosing a terminal is a dropdown prompt, not true on-map snapping to a
+  terminal's own position (the spec's "visual terminal editing"). There's
+  also no flow-direction computation yet that actually *uses* a
+  configuration's declared directions - that's for the Tracing phase to
+  build on top of `TerminalConfiguration.direction_from_to()`.
 - The cascading dropdown widget setup is applied to the in-memory layer
   objects when the network is created and added to the current project; it's
   stored with your project (`.qgz`/`.qgs`) once you save it, but isn't yet
@@ -68,9 +86,9 @@ top of Phase 1's schema.**
   with auto-incrementing keys (the normal case), but a feature id reused
   after a row is deleted and the table vacuumed would point an old
   association at the wrong feature.
-- No dedicated Classification Manager dialog, Terminals, Rules Engine,
-  Tiers/Subnetworks, Tracing, or any of the later sections of the original
-  spec yet. Those are later phases.
+- No dedicated Classification Manager dialog, Rules Engine, Tiers/
+  Subnetworks, Tracing, or any of the later sections of the original spec
+  yet. Those are later phases.
 
 ## Development
 
