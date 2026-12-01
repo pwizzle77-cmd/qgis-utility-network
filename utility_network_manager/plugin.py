@@ -32,6 +32,8 @@ class UtilityNetworkPlugin:
             icon, util.tr("Terminal Configurations…"), self.edit_terminal_configurations)
         self.rules_action = self._add_action(
             icon, util.tr("Rules Manager…"), self.edit_rules)
+        self.subnetworks_action = self._add_action(
+            icon, util.tr("Find Subnetworks…"), self.find_subnetworks)
 
     def unload(self):
         for action in self.actions:
@@ -122,3 +124,12 @@ class UtilityNetworkPlugin:
             return
         from .ui.rules_dialog import RulesDialog
         RulesDialog(self.iface, layers).exec()
+
+    def find_subnetworks(self):
+        layers = self._active_network_layers()
+        if layers is None:
+            return
+        from .ui.subnetworks_dialog import SubnetworksDialog
+        dialog = SubnetworksDialog(self.iface, layers, layers["Associations"])
+        dialog.exec()
+        dialog.stop()

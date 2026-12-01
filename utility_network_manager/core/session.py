@@ -13,11 +13,11 @@ from __future__ import annotations
 from ..config.classification import DOMAIN_CLASSES, STRUCTURE_CLASSES
 from .schema import (
     ASSET_GROUP_TABLE, ASSET_TYPE_TABLE, ASSOCIATIONS_TABLE, ATTRIBUTE_RULE_TABLE,
-    NETWORK_RULE_TABLE, NONSPATIAL_CLASSES, TERMINAL_CONFIG_TABLE,
+    NETWORK_RULE_TABLE, NONSPATIAL_CLASSES, SUBNETWORK_TABLE, TERMINAL_CONFIG_TABLE, TIER_TABLE,
 )
 
 SYSTEM_TABLES = {ASSET_GROUP_TABLE, ASSET_TYPE_TABLE, ASSOCIATIONS_TABLE, TERMINAL_CONFIG_TABLE,
-                NETWORK_RULE_TABLE, ATTRIBUTE_RULE_TABLE}
+                NETWORK_RULE_TABLE, ATTRIBUTE_RULE_TABLE, TIER_TABLE, SUBNETWORK_TABLE}
 STRUCTURE_NAMES = set(STRUCTURE_CLASSES) | set(NONSPATIAL_CLASSES)
 CLASS_SUFFIXES = tuple(DOMAIN_CLASSES)
 
@@ -42,3 +42,12 @@ def spatial_layers(layers_by_table: dict) -> dict:
     from qgis.core import QgsWkbTypes
     return {name: layer for name, layer in layers_by_table.items()
            if name not in skip and layer.geometryType() != QgsWkbTypes.GeometryType.PolygonGeometry}
+
+
+def traceable_layers(layers_by_table: dict) -> dict:
+    """``spatial_layers()`` with every ``*_SubnetLine`` layer left out too -
+    it's a computed summary of a subnetwork's own trace (see
+    ``core/subnetworks.py``), not a real network element, so tracing
+    through its aggregate geometry would be circular."""
+    return {name: layer for name, layer in spatial_layers(layers_by_table).items()
+           if not name.endswith("_SubnetLine")}

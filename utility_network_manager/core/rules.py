@@ -12,6 +12,7 @@ needing to watch for edits itself.
 from __future__ import annotations
 
 from ..config.rules import CALCULATION, CONSTRAINT, RuleSet
+from .table_rows import delete_row, upsert_row
 from .terminals import asset_type_row, domain_and_class_of_table
 
 
@@ -65,26 +66,8 @@ def load_rule_set(network_rule_table, attribute_rule_table) -> RuleSet:
     return RuleSet(network_rules, attribute_rules)
 
 
-def _upsert(table, id_field: str, rule_id: int, values: dict):
-    from qgis.core import QgsFeature, QgsFeatureRequest
-    existing = next(table.getFeatures(
-        QgsFeatureRequest().setFilterExpression(f'"{id_field}" = {rule_id}')), None)
-    provider = table.dataProvider()
-    if existing is not None:
-        fields = table.fields()
-        ok = provider.changeAttributeValues(
-            {existing.id(): {fields.indexFromName(k): v for k, v in values.items()}})
-    else:
-        feature = QgsFeature(table.fields())
-        for key, value in values.items():
-            feature.setAttribute(key, value)
-        ok, _added = provider.addFeatures([feature])
-    if not ok:
-        raise RuntimeError(f"could not save rule {rule_id}: {provider.error().message()}")
-
-
 def save_network_rule(network_rule_table, rule):
-    _upsert(network_rule_table, "rule_id", rule.id, {
+    upsert_row(network_rule_table, "rule_id", rule.id, {
         "rule_id": rule.id, "rule_type": rule.rule_type,
         "from_domain": rule.from_domain, "from_class": rule.from_class,
         "from_asset_group": rule.from_asset_group, "from_asset_type": rule.from_asset_type,
@@ -95,7 +78,7 @@ def save_network_rule(network_rule_table, rule):
 
 
 def save_attribute_rule(attribute_rule_table, rule):
-    _upsert(attribute_rule_table, "rule_id", rule.id, {
+    upsert_row(attribute_rule_table, "rule_id", rule.id, {
         "rule_id": rule.id, "kind": rule.kind, "domain": rule.domain,
         "network_class": rule.network_class, "asset_group": rule.asset_group,
         "asset_type": rule.asset_type, "field_name": rule.field_name,
@@ -103,20 +86,12 @@ def save_attribute_rule(attribute_rule_table, rule):
     })
 
 
-def _delete(table, id_field: str, rule_id: int):
-    from qgis.core import QgsFeatureRequest
-    existing = next(table.getFeatures(
-        QgsFeatureRequest().setFilterExpression(f'"{id_field}" = {rule_id}')), None)
-    if existing is not None:
-        table.dataProvider().deleteFeatures([existing.id()])
-
-
 def delete_network_rule(network_rule_table, rule_id: int):
-    _delete(network_rule_table, "rule_id", rule_id)
+    delete_row(network_rule_table, "rule_id", rule_id)
 
 
 def delete_attribute_rule(attribute_rule_table, rule_id: int):
-    _delete(attribute_rule_table, "rule_id", rule_id)
+    delete_row(attribute_rule_table, "rule_id", rule_id)
 
 
 # ------------------------------------------------------------- application

@@ -27,6 +27,7 @@ from qun_under_test.core.schema import create_utility_network
 from qun_under_test.plugin import UtilityNetworkPlugin
 from qun_under_test.ui.associations_panel import AssociationsPanel, _PickFeatureTool
 from qun_under_test.ui.rules_dialog import RulesDialog
+from qun_under_test.ui.subnetworks_dialog import SubnetworksDialog
 from qun_under_test.ui.terminal_config_dialog import TerminalConfigDialog
 from qun_under_test.ui.topology_dialog import TopologyDialog
 
@@ -37,6 +38,14 @@ from _helpers import cleanup_gpkg
 def _add_point(layer, x, y):
     feature = QgsFeature(layer.fields())
     feature.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(x, y)))
+    ok, added = layer.dataProvider().addFeatures([feature])
+    assert ok, layer.dataProvider().error().message()
+    return added[0].id()
+
+
+def _add_line(layer, points):
+    feature = QgsFeature(layer.fields())
+    feature.setGeometry(QgsGeometry.fromPolylineXY([QgsPointXY(*p) for p in points]))
     ok, added = layer.dataProvider().addFeatures([feature])
     assert ok, layer.dataProvider().error().message()
     return added[0].id()
@@ -267,6 +276,52 @@ class UiTests(unittest.TestCase):
         dialog.attribute_list.setCurrentRow(0)
         dialog._remove_attribute_rule()
         self.assertEqual(self.device.constraintExpression(idx), "")
+
+    def test_subnetworks_dialog_tier_subnetwork_controller_and_update_flow(self):
+        from unittest.mock import patch
+        from qgis.PyQt.QtWidgets import QMessageBox as _QMessageBox
+        line = self.layers["Electric_Line"]
+        controller_fid = _add_point(self.device, 0, 0)
+        _add_line(line, [(0, 0), (10, 0)])
+        _add_point(self.device, 10, 0)
+
+        dialog = SubnetworksDialog(self.iface, self.layers, self.layers["Associations"])
+        self.addCleanup(dialog.stop)
+
+        with patch("qun_under_test.ui.subnetworks_dialog.QInputDialog.getText",
+                  side_effect=[("Electric", True), ("Distribution", True)]), \
+             patch("qun_under_test.ui.subnetworks_dialog.QInputDialog.getInt", return_value=(1, True)):
+            dialog._add_tier()
+        self.assertEqual(self.layers["Tiers"].featureCount(), 1)
+
+        with patch("qun_under_test.ui.subnetworks_dialog.QInputDialog.getText",
+                  return_value=("Feeder 101", True)):
+            dialog._add_subnetwork()
+        subnetwork = dialog._selected_subnetwork()
+        self.assertEqual(subnetwork.name, "Feeder 101")
+
+        dialog._start_picking_controller()
+        self.assertIs(self.canvas.mapTool(), dialog._tool)
+        dialog._on_controller_picked("Electric_Device", controller_fid)
+        self.assertEqual(subnetwork.controllers[0].fid, controller_fid)
+        self.assertIsNone(dialog._tool)
+
+        dialog._update_subnetwork()
+        self.assertEqual(subnetwork.feature_count, 3)
+        self.assertAlmostEqual(subnetwork.line_length, 10.0)
+        self.assertEqual(self.layers["Electric_SubnetLine"].featureCount(), 1)
+
+        dialog.controller_list.setCurrentRow(0)
+        dialog._remove_controller()
+        self.assertEqual(subnetwork.controllers, [])
+
+        dialog._remove_subnetwork()
+        self.assertEqual(dialog.tier_set.subnetworks, {})
+
+        with patch("qun_under_test.ui.subnetworks_dialog.QMessageBox.question",
+                  return_value=_QMessageBox.StandardButton.Yes):
+            dialog._remove_tier()
+        self.assertEqual(self.layers["Tiers"].featureCount(), 0)
 
     def test_topology_dialog_lists_issues_and_clears_dirty_areas_on_validate(self):
         from qun_under_test.core.topology import DirtyAreaTracker

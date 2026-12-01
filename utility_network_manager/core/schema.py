@@ -22,6 +22,8 @@ ASSOCIATIONS_TABLE = "Associations"
 TERMINAL_CONFIG_TABLE = "TerminalConfigurations"
 NETWORK_RULE_TABLE = "NetworkRules"
 ATTRIBUTE_RULE_TABLE = "AttributeRules"
+TIER_TABLE = "Tiers"
+SUBNETWORK_TABLE = "Subnetworks"
 NONSPATIAL_CLASSES = {"JunctionObject": None, "EdgeObject": None}
 
 # Explicit (non-geometric) associations only: a "connectivity" row is for two
@@ -48,6 +50,9 @@ NETWORK_RULE_FIELDS = ("rule_id", "rule_type", "from_domain", "from_class",
                        "to_asset_group", "to_asset_type", "enabled", "description")
 ATTRIBUTE_RULE_FIELDS = ("rule_id", "kind", "domain", "network_class", "asset_group",
                          "asset_type", "field_name", "expression", "enabled", "description")
+TIER_FIELDS = ("tier_id", "domain_network", "name", "rank")
+SUBNETWORK_FIELDS = ("subnetwork_id", "tier_id", "name", "status", "controllers_json",
+                     "feature_count", "line_length")
 
 GEOMETRY_QGIS_TYPE = {"point": "Point", "line": "LineString", "polygon": "Polygon", None: "None"}
 
@@ -110,10 +115,11 @@ SYSTEM_FIELD_LENGTHS = {
     "rule_type": 32, "from_domain": 64, "from_class": 64, "from_asset_group": 120,
     "from_asset_type": 120, "to_domain": 64, "to_class": 64, "to_asset_group": 120,
     "to_asset_type": 120, "kind": 16, "domain": 64,
-    "field_name": 64, "expression": 0,
+    "field_name": 64, "expression": 0, "controllers_json": 0, "status": 16,
 }
-# These stay boolean, not the Int default every other non-text field gets.
+# These stay boolean/double, not the Int default every other non-text field gets.
 SYSTEM_BOOL_FIELDS = {"enabled"}
+SYSTEM_DOUBLE_FIELDS = {"line_length"}
 
 
 def _lookup_fields(field_names):
@@ -123,6 +129,8 @@ def _lookup_fields(field_names):
     for name in field_names:
         if name in SYSTEM_BOOL_FIELDS:
             fields.append(QgsField(name, QMetaType.Type.Bool))
+        elif name in SYSTEM_DOUBLE_FIELDS:
+            fields.append(QgsField(name, QMetaType.Type.Double))
         elif name in SYSTEM_FIELD_LENGTHS:
             fields.append(QgsField(name, QMetaType.Type.QString, len=SYSTEM_FIELD_LENGTHS[name]))
         else:
@@ -243,6 +251,8 @@ def create_utility_network(target, classification: ClassificationSet, crs):
     made(create_lookup_table(target, ASSOCIATIONS_TABLE, ASSOCIATION_FIELDS, first))
     made(create_lookup_table(target, NETWORK_RULE_TABLE, NETWORK_RULE_FIELDS, first))
     made(create_lookup_table(target, ATTRIBUTE_RULE_TABLE, ATTRIBUTE_RULE_FIELDS, first))
+    made(create_lookup_table(target, TIER_TABLE, TIER_FIELDS, first))
+    made(create_lookup_table(target, SUBNETWORK_TABLE, SUBNETWORK_FIELDS, first))
 
     for domain_name, domain in classification.domains.items():
         prefix = "" if domain_name == STRUCTURE_NETWORK else f"{domain_name}_"

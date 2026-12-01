@@ -4,9 +4,10 @@ ArcGIS Utility Network concepts for QGIS - domain networks, asset groups/types,
 associations, topology, rules and tracing - over a schema in GeoPackage, PostGIS
 or SQL Server.
 
-This is a large build, done in phases. Current status: **Phase 4, the
-Rules Engine, on top of Phase 1's schema, Phase 2's Associations Framework
-/ Network Topology Engine, and Phase 3's Terminals.**
+This is a large build, done in phases. Current status: **Phase 5, Tiers,
+Subnetworks & Controllers, on top of Phase 1's schema, Phase 2's
+Associations Framework / Network Topology Engine, Phase 3's Terminals, and
+Phase 4's Rules Engine.**
 
 ## What works now
 
@@ -23,8 +24,8 @@ Rules Engine, on top of Phase 1's schema, Phase 2's Associations Framework
     classification for each industry picked (a few realistic groups/types per
     layer, not an exhaustive taxonomy - meant to be edited, not final)
   - an `Associations` table (see below), a `TerminalConfigurations` table
-    (see Terminals below), and `NetworkRules`/`AttributeRules` tables (see
-    Rules below)
+    (see Terminals below), `NetworkRules`/`AttributeRules` tables (see
+    Rules below), and `Tiers`/`Subnetworks` tables (see Tiers below)
   - every layer's `assetgroup`/`assettype` fields wired as cascading
     dropdowns against those lookup tables (Asset Type only offers the types
     of whichever Asset Group is currently chosen)
@@ -84,13 +85,33 @@ Rules Engine, on top of Phase 1's schema, Phase 2's Associations Framework
     it automatically.
   - Enable/disable either kind without deleting it; **Export…**/**Import…**
     the whole rule set as JSON.
+- **Find Subnetworks** (Plugins menu): define a **Tier** per domain network
+  (e.g. **Transmission**/**Distribution**, with a rank - higher is further
+  upstream), then a **Subnetwork** within it, rooted at one or more
+  **controller** features (click **Add Controller** then click the map).
+  **Update** traces everything connected to the controllers - coincident or
+  explicit, the same engine Validate Topology uses - and writes the result's
+  total feature count and line length onto the subnetwork, plus its traced
+  line extent onto the tier's domain `SubnetLine` layer (one feature per
+  subnetwork, replaced in place on the next update, never duplicated). A
+  subnetwork starts, and stays, "dirty" until its next update; adding or
+  removing a controller marks it dirty again.
 
 ## Known limitations of this phase
 
 - Network and Attribute Rules are typed by hand (domain/class/asset group/
   type as plain text in the Rules Manager's Add/Edit forms) - there's no
   live picker fed from the actual classification yet, so a typo just means
-  the rule silently never matches anything.
+  the rule silently never matches anything. Tiers' domain network is typed
+  by hand the same way.
+- A subnetwork's summary is a feature count and total line length only -
+  no "function summaries" (count/sum/average/min/max on an arbitrary
+  numeric field) yet; that's part of the Tracing Framework, a later phase,
+  which this phase's trace also doesn't yet expose barriers, filters, or
+  any of the other trace options from - it's the one fixed "everything
+  connected to the controller(s)" trace a subnetwork update needs.
+- No "activate a subnetwork for display" (filtering what's shown on the
+  map to just this subnetwork); that's a Visualization-phase concern.
 - Choosing a terminal is a dropdown prompt, not true on-map snapping to a
   terminal's own position (the spec's "visual terminal editing"). There's
   also no flow-direction computation yet that actually *uses* a
@@ -111,7 +132,7 @@ Rules Engine, on top of Phase 1's schema, Phase 2's Associations Framework
   with auto-incrementing keys (the normal case), but a feature id reused
   after a row is deleted and the table vacuumed would point an old
   association at the wrong feature.
-- No dedicated Classification Manager dialog, Tiers/Subnetworks, Tracing,
+- No dedicated Classification Manager dialog, Advanced Tracing Framework,
   or any of the later sections of the original spec yet. Those are later
   phases.
 
