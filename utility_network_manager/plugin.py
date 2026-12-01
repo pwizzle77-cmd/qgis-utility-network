@@ -36,6 +36,8 @@ class UtilityNetworkPlugin:
             icon, util.tr("Find Subnetworks…"), self.find_subnetworks)
         self.trace_action = self._add_action(
             icon, util.tr("Run A Trace…"), self.run_trace)
+        self.templates_action = self._add_action(
+            icon, util.tr("Feature Templates…"), self.edit_templates)
 
     def unload(self):
         for action in self.actions:
@@ -143,5 +145,14 @@ class UtilityNetworkPlugin:
         from .ui.trace_dialog import TraceDialog
         dialog = TraceDialog(self.iface, layers, layers["Associations"],
                              layers.get("AssetTypes"), layers.get("TerminalConfigurations"))
+        dialog.exec()
+        dialog.stop()
+
+    def edit_templates(self):
+        layers = self._active_network_layers()
+        if layers is None:
+            return
+        from .ui.templates_dialog import TemplatesDialog
+        dialog = TemplatesDialog(self.iface, layers)
         dialog.exec()
         dialog.stop()

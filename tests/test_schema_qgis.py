@@ -109,7 +109,7 @@ class SchemaTests(unittest.TestCase):
         layers, _ = self._build(["Electric"])
         expected = {
             "AssetGroups", "AssetTypes", "Associations", "TerminalConfigurations",
-            "NetworkRules", "AttributeRules", "Tiers", "Subnetworks",
+            "NetworkRules", "AttributeRules", "Tiers", "Subnetworks", "FeatureTemplates",
             "Electric_Device", "Electric_Line", "Electric_Junction",
             "Electric_Assembly", "Electric_SubnetLine",
             "StructureLine", "StructureJunction", "StructureBoundary",

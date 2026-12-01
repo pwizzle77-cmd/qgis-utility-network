@@ -4,10 +4,11 @@ ArcGIS Utility Network concepts for QGIS - domain networks, asset groups/types,
 associations, topology, rules and tracing - over a schema in GeoPackage, PostGIS
 or SQL Server.
 
-This is a large build, done in phases. Current status: **Phase 6, the
-Advanced Tracing Framework, on top of Phase 1's schema, Phase 2's
-Associations Framework / Network Topology Engine, Phase 3's Terminals,
-Phase 4's Rules Engine, and Phase 5's Tiers, Subnetworks & Controllers.**
+This is a large build, done in phases. Current status: **Phase 7, Feature
+Templates, on top of Phase 1's schema, Phase 2's Associations Framework /
+Network Topology Engine, Phase 3's Terminals, Phase 4's Rules Engine,
+Phase 5's Tiers, Subnetworks & Controllers, and Phase 6's Advanced Tracing
+Framework.**
 
 ## What works now
 
@@ -25,7 +26,8 @@ Phase 4's Rules Engine, and Phase 5's Tiers, Subnetworks & Controllers.**
     layer, not an exhaustive taxonomy - meant to be edited, not final)
   - an `Associations` table (see below), a `TerminalConfigurations` table
     (see Terminals below), `NetworkRules`/`AttributeRules` tables (see
-    Rules below), and `Tiers`/`Subnetworks` tables (see Tiers below)
+    Rules below), `Tiers`/`Subnetworks` tables (see Tiers below), and a
+    `FeatureTemplates` table (see Feature Templates below)
   - every layer's `assetgroup`/`assettype` fields wired as cascading
     dropdowns against those lookup tables (Asset Type only offers the types
     of whichever Asset Group is currently chosen)
@@ -109,14 +111,34 @@ Phase 4's Rules Engine, and Phase 5's Tiers, Subnetworks & Controllers.**
   is selected on the map, layer by layer. **Function Summary** then
   computes count/sum/min/max/average on one field of one table, over the
   last trace's result.
+- **Feature Templates** (Plugins menu): save a named template - a network
+  class, an asset group/type, and default attribute values (e.g.
+  `lifecyclestatus=In Service, enabled=true`) - then either **New Feature**
+  (click the map to place a brand-new point feature from it, with its
+  classification and defaults already set) or **Apply To Selected
+  Feature** (click to pick an existing feature of that same network
+  class, any geometry type, and stamp the template's classification and
+  defaults onto it). Not a replacement for an Attribute Rule's calculation
+  (Phase 4): a rule keeps a field correct on every edit, forever; a
+  template is a one-off stamp applied only when you ask for it.
 
 ## Known limitations of this phase
 
 - Network and Attribute Rules are typed by hand (domain/class/asset group/
   type as plain text in the Rules Manager's Add/Edit forms) - there's no
   live picker fed from the actual classification yet, so a typo just means
-  the rule silently never matches anything. Tiers' domain network is typed
-  by hand the same way.
+  the rule silently never matches anything. Tiers' domain network and a
+  Feature Template's asset group/type code are typed by hand the same way
+  - get the codes from the AssetTypes table, which already shows them.
+- A Feature Template's default attributes are one `field=value` list typed
+  by hand, with no live field picker and no type checking beyond coercing
+  the typed text to whatever QGIS type the field already is (int/double/
+  bool/text) - a field name that doesn't exist on the layer is silently
+  ignored rather than flagged as a typo.
+- **New Feature** only places a point feature; a line or polygon template
+  is for **Apply To Selected Feature** only, onto one you drew with QGIS's
+  own editing tools first - there's no "digitize a line from a template"
+  tool yet.
 - A subnetwork's own Update still runs its one fixed "everything connected
   to the controller(s)" trace (Phase 5), not a configurable one - it isn't
   built on top of this phase's `run_trace()`, so a subnetwork can't yet be
@@ -158,10 +180,9 @@ Phase 4's Rules Engine, and Phase 5's Tiers, Subnetworks & Controllers.**
   with auto-incrementing keys (the normal case), but a feature id reused
   after a row is deleted and the table vacuumed would point an old
   association at the wrong feature.
-- No dedicated Classification Manager dialog, or any of sections 8-12 of
-  the original spec (editing tools/templates, visualization/diagrams,
-  admin/config UI, the processing toolbox, or the rest) yet. Those are
-  later phases.
+- No dedicated Classification Manager dialog, or any of sections 9-12 of
+  the original spec (visualization/diagrams, admin/config UI, the
+  processing toolbox, or the rest) yet. Those are later phases.
 
 ## Development
 

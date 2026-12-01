@@ -24,6 +24,7 @@ NETWORK_RULE_TABLE = "NetworkRules"
 ATTRIBUTE_RULE_TABLE = "AttributeRules"
 TIER_TABLE = "Tiers"
 SUBNETWORK_TABLE = "Subnetworks"
+TEMPLATE_TABLE = "FeatureTemplates"
 NONSPATIAL_CLASSES = {"JunctionObject": None, "EdgeObject": None}
 
 # Explicit (non-geometric) associations only: a "connectivity" row is for two
@@ -53,6 +54,11 @@ ATTRIBUTE_RULE_FIELDS = ("rule_id", "kind", "domain", "network_class", "asset_gr
 TIER_FIELDS = ("tier_id", "domain_network", "name", "rank")
 SUBNETWORK_FIELDS = ("subnetwork_id", "tier_id", "name", "status", "controllers_json",
                      "feature_count", "line_length")
+# defaults_json holds {field_name: value} for whatever extra attributes the
+# template sets beyond its asset group/type; table_name names the network
+# class it applies to, same spelling as that layer's own table name.
+TEMPLATE_FIELDS = ("template_id", "name", "table_name", "asset_group_code", "asset_type_code",
+                   "defaults_json")
 
 GEOMETRY_QGIS_TYPE = {"point": "Point", "line": "LineString", "polygon": "Polygon", None: "None"}
 
@@ -116,6 +122,7 @@ SYSTEM_FIELD_LENGTHS = {
     "from_asset_type": 120, "to_domain": 64, "to_class": 64, "to_asset_group": 120,
     "to_asset_type": 120, "kind": 16, "domain": 64,
     "field_name": 64, "expression": 0, "controllers_json": 0, "status": 16,
+    "table_name": 64, "defaults_json": 0,
 }
 # These stay boolean/double, not the Int default every other non-text field gets.
 SYSTEM_BOOL_FIELDS = {"enabled"}
@@ -253,6 +260,7 @@ def create_utility_network(target, classification: ClassificationSet, crs):
     made(create_lookup_table(target, ATTRIBUTE_RULE_TABLE, ATTRIBUTE_RULE_FIELDS, first))
     made(create_lookup_table(target, TIER_TABLE, TIER_FIELDS, first))
     made(create_lookup_table(target, SUBNETWORK_TABLE, SUBNETWORK_FIELDS, first))
+    made(create_lookup_table(target, TEMPLATE_TABLE, TEMPLATE_FIELDS, first))
 
     for domain_name, domain in classification.domains.items():
         prefix = "" if domain_name == STRUCTURE_NETWORK else f"{domain_name}_"

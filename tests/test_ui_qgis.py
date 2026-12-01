@@ -17,7 +17,7 @@ from qgis.core import (
     QgsPointXY, QgsProject, QgsRectangle,
 )
 from qgis.gui import QgsMapCanvas
-from qgis.PyQt.QtWidgets import QMainWindow
+from qgis.PyQt.QtWidgets import QDialog, QMainWindow
 from qun_under_test.config.classification import starter_classification
 from qun_under_test.config.rules import CONSTRAINT
 from qun_under_test.core import associations as A
@@ -386,6 +386,67 @@ class UiTests(unittest.TestCase):
             dialog._run_trace()  # only one starting point, too few for shortest path
             info.assert_called_once()
         self.assertIsNone(dialog._last_result)
+
+    def test_templates_dialog_add_create_feature_and_apply_to_existing(self):
+        from qun_under_test.ui.templates_dialog import TemplatesDialog
+        at = self.layers["AssetTypes"]
+        device_type = next(f for f in at.getFeatures() if f["network_class"] == "Device")
+        group, kind = int(device_type["asset_group_code"]), int(device_type["asset_type_code"])
+
+        dialog = TemplatesDialog(self.iface, self.layers)
+        self.addCleanup(dialog.stop)
+
+        form_values = dict(name="Standard Transformer", table_name="Electric_Device",
+                           asset_group_code=group, asset_type_code=kind,
+                           defaults={"lifecyclestatus": "In Service"})
+        from unittest.mock import patch
+        with patch("qun_under_test.ui.templates_dialog._TemplateForm") as FormClass:
+            form_instance = FormClass.return_value
+            form_instance.exec.return_value = QDialog.DialogCode.Accepted
+            form_instance.values.return_value = form_values
+            dialog._add_template()
+        self.assertEqual(self.layers["FeatureTemplates"].featureCount(), 1)
+        template = dialog._selected_template()
+        self.assertEqual(template.name, "Standard Transformer")
+
+        dialog._start_creating()
+        self.assertIs(self.canvas.mapTool(), dialog._tool)
+        dialog._on_point_picked(template, QgsPointXY(50, 50))
+        self.assertIsNone(dialog._tool)
+        created = next(f for f in self.device.getFeatures()
+                      if f.geometry().asPoint() == QgsPointXY(50, 50))
+        self.assertEqual(created["assetgroup"], group)
+        self.assertEqual(created["lifecyclestatus"], "In Service")
+
+        existing = _add_point(self.device, 0, 0)
+        dialog._start_applying()
+        self.assertIs(self.canvas.mapTool(), dialog._tool)
+        dialog._on_apply_picked(template, existing)
+        self.assertIsNone(dialog._tool)
+        self.assertEqual(self.device.getFeature(existing)["assetgroup"], group)
+
+        dialog._remove_template()
+        self.assertEqual(self.layers["FeatureTemplates"].featureCount(), 0)
+
+    def test_templates_dialog_new_feature_refuses_a_non_point_layer(self):
+        from unittest.mock import patch
+        from qun_under_test.ui.templates_dialog import TemplatesDialog
+        dialog = TemplatesDialog(self.iface, self.layers)
+        self.addCleanup(dialog.stop)
+        line_type = next(f for f in self.layers["AssetTypes"].getFeatures()
+                         if f["network_class"] == "Line")
+        form_values = dict(name="Standard Line", table_name="Electric_Line",
+                           asset_group_code=int(line_type["asset_group_code"]),
+                           asset_type_code=int(line_type["asset_type_code"]), defaults={})
+        with patch("qun_under_test.ui.templates_dialog._TemplateForm") as FormClass:
+            form_instance = FormClass.return_value
+            form_instance.exec.return_value = QDialog.DialogCode.Accepted
+            form_instance.values.return_value = form_values
+            dialog._add_template()
+        with patch("qun_under_test.ui.templates_dialog.QMessageBox.information") as info:
+            dialog._start_creating()
+            info.assert_called_once()
+        self.assertIsNone(dialog._tool)
 
     def test_topology_dialog_lists_issues_and_clears_dirty_areas_on_validate(self):
         from qun_under_test.core.topology import DirtyAreaTracker
