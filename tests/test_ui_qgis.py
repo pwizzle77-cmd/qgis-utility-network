@@ -13,7 +13,7 @@ sys.modules[spec.name] = package
 spec.loader.exec_module(package)
 
 from qgis.core import (
-    QgsApplication, QgsCoordinateReferenceSystem, QgsFeature, QgsGeometry,
+    QgsApplication, QgsCoordinateReferenceSystem, QgsFeature, QgsFeatureRequest, QgsGeometry,
     QgsPointXY, QgsProject, QgsRectangle,
 )
 from qgis.gui import QgsMapCanvas
@@ -447,6 +447,59 @@ class UiTests(unittest.TestCase):
             dialog._start_creating()
             info.assert_called_once()
         self.assertIsNone(dialog._tool)
+
+    def test_classification_dialog_add_rename_remove_group_and_type(self):
+        from unittest.mock import patch
+        from qun_under_test.ui.classification_dialog import ClassificationDialog
+        dialog = ClassificationDialog(self.iface, self.layers)
+        dialog.pair_combo.setCurrentText("Electric/Device")
+        self.assertEqual(dialog.group_list.count(), 3)  # Transformer, Switch, Breaker
+
+        with patch("qun_under_test.ui.classification_dialog.QInputDialog.getText",
+                  return_value=("Capacitor Bank", True)):
+            dialog._add_group()
+        self.assertEqual(dialog.group_list.count(), 4)
+
+        dialog.group_list.setCurrentRow(3)
+        with patch("qun_under_test.ui.classification_dialog.QInputDialog.getText",
+                  side_effect=[("Fixed Bank", True), ("", True)]):
+            dialog._add_type()
+        self.assertEqual(dialog.type_list.count(), 1)
+        self.assertEqual(dialog.type_list.item(0).text(), "Fixed Bank (1)")
+
+        with patch("qun_under_test.ui.classification_dialog.QInputDialog.getText",
+                  return_value=("Fixed Capacitor Bank", True)):
+            dialog._rename_type()
+        self.assertEqual(dialog.type_list.item(0).text(), "Fixed Capacitor Bank (1)")
+
+        from qgis.PyQt.QtWidgets import QMessageBox as _QMessageBox
+        with patch("qun_under_test.ui.classification_dialog.QMessageBox.question",
+                  return_value=_QMessageBox.StandardButton.Yes):
+            dialog._remove_group()
+        self.assertEqual(dialog.group_list.count(), 3)
+
+        # saved immediately, not just in memory
+        from qun_under_test.core import classification as C
+        reloaded = C.load_classification_set(
+            self.layers, self.layers["AssetGroups"], self.layers["AssetTypes"])
+        self.assertIsNone(reloaded.domains["Electric"].classes["Device"].group("Capacitor Bank"))
+
+    def test_classification_dialog_terminal_config_id_survives_an_edit(self):
+        from qun_under_test.core.terminals import assign_terminal_configuration, save_terminal_configuration
+        from qun_under_test.config.terminals import TerminalConfiguration
+        from qun_under_test.ui.classification_dialog import ClassificationDialog
+        from qun_under_test.core import classification as C
+
+        save_terminal_configuration(self.layers["TerminalConfigurations"], TerminalConfiguration(1, "Test"))
+        assign_terminal_configuration(self.layers["AssetTypes"], "Electric", "Device", 1, 1, 1)
+
+        dialog = ClassificationDialog(self.iface, self.layers)
+        dialog.pair_combo.setCurrentText("Electric/Device")
+        dialog._save()  # a save with no edits should still leave it alone
+
+        row = next(self.layers["AssetTypes"].getFeatures(QgsFeatureRequest().setFilterExpression(
+            '"network_class" = \'Device\' AND "asset_group_code" = 1 AND "asset_type_code" = 1')))
+        self.assertEqual(row["terminal_config_id"], 1)
 
     def test_topology_dialog_lists_issues_and_clears_dirty_areas_on_validate(self):
         from qun_under_test.core.topology import DirtyAreaTracker

@@ -4,12 +4,13 @@ ArcGIS Utility Network concepts for QGIS - domain networks, asset groups/types,
 associations, topology, rules and tracing - over a schema in GeoPackage, PostGIS
 or SQL Server.
 
-This is a large build, done in phases. Current status: **Phase 8,
-Visualization (classification symbology and an associations overlay), on
-top of Phase 1's schema, Phase 2's Associations Framework / Network
-Topology Engine, Phase 3's Terminals, Phase 4's Rules Engine, Phase 5's
-Tiers, Subnetworks & Controllers, Phase 6's Advanced Tracing Framework,
-and Phase 7's Feature Templates.**
+This is a large build, done in phases. Current status: **Phase 9, the
+Classification Manager, on top of Phase 1's schema, Phase 2's
+Associations Framework / Network Topology Engine, Phase 3's Terminals,
+Phase 4's Rules Engine, Phase 5's Tiers, Subnetworks & Controllers,
+Phase 6's Advanced Tracing Framework, Phase 7's Feature Templates, and
+Phase 8's Visualization (classification symbology and an associations
+overlay).**
 
 ## What works now
 
@@ -35,9 +36,10 @@ and Phase 7's Feature Templates.**
 - The classification model (`utility_network_manager/config/classification.py`)
   is plain, JSON/CSV round-trippable Python with no QGIS dependency: add,
   rename, reorder and remove domain networks, asset groups and asset types.
-  There's no dialog for it yet (see below) - for now it's edited through
-  that module's own API, or by hand-editing the `AssetGroups`/`AssetTypes`
-  tables QGIS already lets you open and edit like any other layer.
+  **Classification Manager** (Plugins menu, see below) edits an existing
+  network's asset groups/types through it; adding or removing a whole
+  domain network is still done by hand-editing the model directly, or by
+  creating a new one with Create New Utility Network.
 - **Associations Panel** (Plugins menu): select a feature on any network
   layer to see what contains it, what it contains, what it's attached to
   (or what's attached to it), and what it's explicitly connected to. Pick an
@@ -137,6 +139,22 @@ and Phase 7's Feature Templates.**
   containment/attachment it draws one whether or not the two features
   happen to be coincident, the same as ArcGIS Utility Network's own
   associations layer.
+- **Classification Manager** (Plugins menu): pick a domain/class (every
+  one with real layers, even one with no asset group yet), then Add,
+  Rename or Remove its asset groups and, within a group, its asset types
+  - no more hand-editing the `AssetGroups`/`AssetTypes` tables to do it.
+  Saves immediately, every time, by fully rewriting both tables from the
+  in-memory classification - safe, because every dropdown that reads them
+  filters by field value (domain/class/code), not by a table row's own
+  feature id, and because a type's already-assigned Terminal Configuration
+  (Phase 3) is preserved by asset type code across the rewrite, not lost
+  on an unrelated edit. **Export CSV…**/**Import CSV…** round-trip the
+  whole thing through a spreadsheet; importing merges in by domain/class,
+  so reimporting a spreadsheet with only one domain's rows touches only
+  that domain, leaving every other domain/class as it was. Adding or
+  removing a whole domain network is still Create New Utility Network's
+  job, not this dialog's - doing that here without also dropping or
+  creating its tables would just orphan every dropdown that points at it.
 
 ## Known limitations of this phase
 
@@ -206,8 +224,19 @@ and Phase 7's Feature Templates.**
   with auto-incrementing keys (the normal case), but a feature id reused
   after a row is deleted and the table vacuumed would point an old
   association at the wrong feature.
-- No dedicated Classification Manager dialog, or any of sections 10-12 of
-  the original spec (admin/config UI, the processing toolbox, or the
+- Removing an asset group or asset type whose code a feature already uses
+  leaves that feature's dropdown pointing at nothing (a "dangling
+  classification", as the Classification Manager's own removal prompt
+  warns) - there's no check across the actual feature data for whether
+  it's still in use before you remove it.
+- Reordering asset groups/types (the model's own `reorder_asset_groups`/
+  `reorder_asset_types`) isn't exposed in the Classification Manager, and
+  wouldn't visibly change anything if it were: every dropdown it feeds is
+  already set to sort alphabetically (`OrderByValue: True`, `schema.py`'s
+  `configure_classification_widgets`), regardless of row order.
+- No Classification Manager support for adding, renaming or removing a
+  whole domain network (see its own module's docstring for why), or any
+  of sections 11-12 of the original spec (the processing toolbox, or the
   rest) yet. Those are later phases.
 
 ## Development

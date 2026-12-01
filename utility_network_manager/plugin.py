@@ -39,6 +39,8 @@ class UtilityNetworkPlugin:
             icon, util.tr("Run A Trace…"), self.run_trace)
         self.templates_action = self._add_action(
             icon, util.tr("Feature Templates…"), self.edit_templates)
+        self.classification_action = self._add_action(
+            icon, util.tr("Classification Manager…"), self.edit_classification)
         self.symbology_action = self._add_action(
             icon, util.tr("Apply Classification Symbology"), self.apply_symbology)
         self.show_associations_action = self._add_action(
@@ -165,6 +167,13 @@ class UtilityNetworkPlugin:
         dialog = TemplatesDialog(self.iface, layers)
         dialog.exec()
         dialog.stop()
+
+    def edit_classification(self):
+        layers = self._active_network_layers()
+        if layers is None:
+            return
+        from .ui.classification_dialog import ClassificationDialog
+        ClassificationDialog(self.iface, layers).exec()
 
     def apply_symbology(self):
         layers = self._active_network_layers()
