@@ -3,7 +3,7 @@ name=QGIS Utility Network Manager
 qgisMinimumVersion=3.40
 qgisMaximumVersion=4.99
 description=ArcGIS Utility Network concepts for QGIS: domain networks, asset groups/types, associations, topology and tracing over a utility network schema in GeoPackage, PostGIS or SQL Server.
-version=0.1.0
+version=0.2.0
 author=Charles
 email=pwizzle77@gmail.com
 about=QGIS Utility Network Manager (QUN Manager) brings the ArcGIS Utility Network model to QGIS: Domain Networks (Electric, Gas, Water, Sewer, Stormwater, Telecom, ...) plus a shared Structure Network, each with Device, Line, Junction, Assembly and SubnetLine layers; a user-editable Asset Group / Asset Type classification with cascading dropdowns; and (as the plugin grows) associations, network topology, rules and tracing. Works in a GeoPackage, PostgreSQL/PostGIS or SQL Server. Independent of Esri.
@@ -11,7 +11,8 @@ tracker=https://github.com/pwizzle77-cmd/qgis-utility-network/issues
 repository=https://github.com/pwizzle77-cmd/qgis-utility-network
 homepage=https://github.com/pwizzle77-cmd/qgis-utility-network
 changelog=
-    0.1.0 - First version: Create New Utility Network wizard builds the full schema (Device, Line, Junction, Assembly, SubnetLine per domain network; shared Structure Line/Junction/Boundary; non-spatial JunctionObject/EdgeObject) in a GeoPackage, PostGIS or SQL Server database. Asset Group/Asset Type is a user-editable classification with cascading dropdowns on every layer, and a Classification Manager to add, rename, reorder and delete groups/types and import/export the whole classification as JSON.
+    0.2.0 - Associations Framework and a first pass at the Network Topology Engine. Associations Panel (Plugins menu): select a feature to see what contains it, what it contains, what it's attached to or what's attached to it, and what it's explicitly (non-coincident) connected to; pick a type and click two features on the map to add a containment, attachment or connectivity association, or remove one from the list. Validate Topology dialog: finds point features with no connection at all and lines with a fully dangling end, from geometric coincidence plus those associations, and tracks which areas were edited since the last check. Both work on whichever utility network's layers are already loaded in the project, not only one just created this session.
+    0.1.0 - First version: Create New Utility Network wizard builds the full schema (Device, Line, Junction, Assembly, SubnetLine per domain network; shared Structure Line/Junction/Boundary; non-spatial JunctionObject/EdgeObject) in a GeoPackage, PostGIS or SQL Server database. Asset Group/Asset Type is a user-editable classification with cascading dropdowns on every layer; add/rename/reorder/remove and JSON/CSV import/export are there in the underlying model, but not yet behind a dialog.
 tags=utility network,electric,gas,water,sewer,stormwater,telecom,asset management,tracing,topology
 category=Plugins
 icon=resources/icons/icon.svg

@@ -1,0 +1,153 @@
+"""Containment, structural attachment, and non-coincident ("logical")
+connectivity between features - the Associations Framework, section 2 of
+the plugin's spec.
+
+Stored as rows in the ``Associations`` table every utility network has
+(``schema.ASSOCIATIONS_TABLE``), referencing each end by its layer's table
+name and feature id. Coincident connectivity - two features sharing a
+vertex - needs no row at all; that's :mod:`.topology`'s job, reading
+geometry rather than this table.
+
+Every function here takes the ``Associations`` layer explicitly (never
+looks it up itself), so callers control which utility network's table is
+in play and tests can use a throwaway one.
+"""
+
+from __future__ import annotations
+
+from .schema import ASSOCIATION_TYPES
+
+CONNECTIVITY, CONTAINMENT, ATTACHMENT = ASSOCIATION_TYPES
+
+
+class AssociationError(Exception):
+    """An association could not be created, removed, or found."""
+
+
+def _quoted(text: str) -> str:
+    return text.replace("'", "''")
+
+
+def _rows_where(associations_layer, expression: str):
+    from qgis.core import QgsFeatureRequest
+    return associations_layer.getFeatures(QgsFeatureRequest().setFilterExpression(expression))
+
+
+def _find(associations_layer, association_type, from_table, from_fid, to_table, to_fid):
+    expr = (f"\"association_type\" = '{association_type}' AND "
+           f"\"from_table\" = '{_quoted(from_table)}' AND \"from_fid\" = {from_fid} AND "
+           f"\"to_table\" = '{_quoted(to_table)}' AND \"to_fid\" = {to_fid}")
+    for feature in _rows_where(associations_layer, expr):
+        return feature
+    return None
+
+
+def add_association(associations_layer, association_type: str,
+                    from_layer, from_fid: int, to_layer, to_fid: int):
+    """Create an association; raises :class:`AssociationError` if either
+    feature doesn't exist, they're the same feature, or it already exists."""
+    if association_type not in ASSOCIATION_TYPES:
+        raise AssociationError(
+            f"{association_type!r} is not one of {', '.join(ASSOCIATION_TYPES)}")
+    if from_layer.name() == to_layer.name() and from_fid == to_fid:
+        raise AssociationError("a feature cannot be associated with itself")
+    if not from_layer.getFeature(from_fid).isValid():
+        raise AssociationError(f"{from_layer.name()} has no feature {from_fid}")
+    if not to_layer.getFeature(to_fid).isValid():
+        raise AssociationError(f"{to_layer.name()} has no feature {to_fid}")
+    if _find(associations_layer, association_type, from_layer.name(), from_fid,
+            to_layer.name(), to_fid) is not None:
+        raise AssociationError("that association already exists")
+
+    from qgis.core import QgsFeature
+    feature = QgsFeature(associations_layer.fields())
+    feature.setAttribute("association_type", association_type)
+    feature.setAttribute("from_table", from_layer.name())
+    feature.setAttribute("from_fid", from_fid)
+    feature.setAttribute("to_table", to_layer.name())
+    feature.setAttribute("to_fid", to_fid)
+    ok, _added = associations_layer.dataProvider().addFeatures([feature])
+    if not ok:
+        raise AssociationError(
+            f"could not save the association: {associations_layer.dataProvider().error().message()}")
+
+
+def remove_association(associations_layer, association_type: str,
+                       from_table: str, from_fid: int, to_table: str, to_fid: int):
+    """Delete an association; raises :class:`AssociationError` if it doesn't exist."""
+    feature = _find(associations_layer, association_type, from_table, from_fid, to_table, to_fid)
+    if feature is None:
+        raise AssociationError("that association does not exist")
+    ok = associations_layer.dataProvider().deleteFeatures([feature.id()])
+    if not ok:
+        raise AssociationError(
+            f"could not remove the association: {associations_layer.dataProvider().error().message()}")
+
+
+def associations_for(associations_layer, table_name: str, fid: int, association_type: str | None = None):
+    """Every association row where ``(table_name, fid)`` is either end, as
+    ``(association_type, from_table, from_fid, to_table, to_fid)`` tuples."""
+    type_clause = f"\"association_type\" = '{association_type}' AND " if association_type else ""
+    expr = (f"{type_clause}((\"from_table\" = '{_quoted(table_name)}' AND \"from_fid\" = {fid}) OR "
+           f"(\"to_table\" = '{_quoted(table_name)}' AND \"to_fid\" = {fid}))")
+    return [(f["association_type"], f["from_table"], f["from_fid"], f["to_table"], f["to_fid"])
+           for f in _rows_where(associations_layer, expr)]
+
+
+def _other_end(rows, table_name, fid, this_side, other_side):
+    """From rows where either end matches, the OTHER end - but only where
+    THIS feature was on ``this_side`` (e.g. only where it was the container,
+    for contents_of; only where it was the content, for containers_of)."""
+    results = []
+    for association_type, from_table, from_fid, to_table, to_fid in rows:
+        if this_side == "from" and from_table == table_name and from_fid == fid:
+            results.append((to_table, to_fid))
+        elif this_side == "to" and to_table == table_name and to_fid == fid:
+            results.append((from_table, from_fid))
+    return results
+
+
+def contents_of(associations_layer, table_name: str, fid: int):
+    """``(table, fid)`` of every feature ``(table_name, fid)`` contains."""
+    rows = associations_for(associations_layer, table_name, fid, CONTAINMENT)
+    return _other_end(rows, table_name, fid, "from", "to")
+
+
+def containers_of(associations_layer, table_name: str, fid: int):
+    """``(table, fid)`` of every feature that contains ``(table_name, fid)``."""
+    rows = associations_for(associations_layer, table_name, fid, CONTAINMENT)
+    return _other_end(rows, table_name, fid, "to", "from")
+
+
+def attachments_of(associations_layer, table_name: str, fid: int):
+    """``(table, fid)`` of every feature attached to structure ``(table_name, fid)``."""
+    rows = associations_for(associations_layer, table_name, fid, ATTACHMENT)
+    return _other_end(rows, table_name, fid, "from", "to")
+
+
+def attached_structures_of(associations_layer, table_name: str, fid: int):
+    """``(table, fid)`` of every structure ``(table_name, fid)`` is attached to."""
+    rows = associations_for(associations_layer, table_name, fid, ATTACHMENT)
+    return _other_end(rows, table_name, fid, "to", "from")
+
+
+def logical_connections_of(associations_layer, table_name: str, fid: int):
+    """``(table, fid)`` of every feature explicitly (non-coincidentally)
+    connected to ``(table_name, fid)`` - either end, connectivity is symmetric."""
+    rows = associations_for(associations_layer, table_name, fid, CONNECTIVITY)
+    return (_other_end(rows, table_name, fid, "from", "to")
+           + _other_end(rows, table_name, fid, "to", "from"))
+
+
+def containment_tree(associations_layer, table_name: str, fid: int, _seen=None):
+    """``{"table": ..., "fid": ..., "content": [...]}``, recursively, for
+    everything ``(table_name, fid)`` contains, directly or through another
+    container. ``_seen`` guards against a containment cycle looping forever."""
+    seen = _seen if _seen is not None else set()
+    node = {"table": table_name, "fid": fid, "content": []}
+    if (table_name, fid) in seen:
+        return node  # cycle: stop here instead of recursing forever
+    seen.add((table_name, fid))
+    for child_table, child_fid in contents_of(associations_layer, table_name, fid):
+        node["content"].append(containment_tree(associations_layer, child_table, child_fid, seen))
+    return node

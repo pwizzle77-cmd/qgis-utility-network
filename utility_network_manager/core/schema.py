@@ -18,7 +18,16 @@ from .backend import table_uri
 
 ASSET_GROUP_TABLE = "AssetGroups"
 ASSET_TYPE_TABLE = "AssetTypes"
+ASSOCIATIONS_TABLE = "Associations"
 NONSPATIAL_CLASSES = {"JunctionObject": None, "EdgeObject": None}
+
+# Explicit (non-geometric) associations only: a "connectivity" row is for two
+# features connected without sharing a vertex ("logical"/non-coincident
+# connectivity) - coincident connectivity needs no row, the topology engine
+# finds it from the geometry itself. "containment": from = container, to =
+# content. "attachment": from = structure, to = the feature attached to it.
+ASSOCIATION_TYPES = ("connectivity", "containment", "attachment")
+ASSOCIATION_FIELDS = ("association_type", "from_table", "from_fid", "to_table", "to_fid")
 
 GROUP_TABLE_FIELDS = ("domain_network", "network_class", "asset_group_code", "asset_group")
 TYPE_TABLE_FIELDS = ("domain_network", "network_class", "asset_group_code",
@@ -76,14 +85,20 @@ def create_layer(target, table_name: str, geometry_type: str | None, crs,
     return layer
 
 
+# Every field any system (non-spatial) table uses, however many tables share
+# the name: one place to say what type and length each one is.
+SYSTEM_FIELD_LENGTHS = {
+    "domain_network": 64, "network_class": 64, "asset_group": 120, "asset_type": 120,
+    "description": 255, "association_type": 32, "from_table": 64, "to_table": 64,
+}
+
+
 def _lookup_fields(field_names):
     from qgis.core import QgsField
     from qgis.PyQt.QtCore import QMetaType
-    text_fields = {"domain_network", "network_class", "asset_group", "asset_type", "description"}
-    lengths = {"domain_network": 64, "network_class": 64, "asset_group": 120,
-              "asset_type": 120, "description": 255}
-    return [QgsField(name, QMetaType.Type.QString, len=lengths[name]) if name in text_fields
-           else QgsField(name, QMetaType.Type.Int) for name in field_names]
+    return [QgsField(name, QMetaType.Type.QString, len=SYSTEM_FIELD_LENGTHS[name])
+           if name in SYSTEM_FIELD_LENGTHS else QgsField(name, QMetaType.Type.Int)
+           for name in field_names]
 
 
 def create_lookup_table(target, table_name: str, field_names, first_layer: bool):
@@ -178,6 +193,8 @@ def create_utility_network(target, classification: ClassificationSet, crs):
     type_table = create_lookup_table(target, ASSET_TYPE_TABLE, TYPE_TABLE_FIELDS, first)
     made(type_table)
     fill_lookup_table(type_table, TYPE_TABLE_FIELDS, classification.type_rows())
+
+    made(create_lookup_table(target, ASSOCIATIONS_TABLE, ASSOCIATION_FIELDS, first))
 
     for domain_name, domain in classification.domains.items():
         prefix = "" if domain_name == STRUCTURE_NETWORK else f"{domain_name}_"

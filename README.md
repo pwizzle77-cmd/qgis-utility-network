@@ -4,8 +4,9 @@ ArcGIS Utility Network concepts for QGIS - domain networks, asset groups/types,
 associations, topology, rules and tracing - over a schema in GeoPackage, PostGIS
 or SQL Server.
 
-This is a large build, done in phases. Current status: **Phase 1, Core Data
-Model & Schema Management.**
+This is a large build, done in phases. Current status: **Phase 2, the
+Associations Framework and a first pass at the Network Topology Engine, on
+top of Phase 1's schema.**
 
 ## What works now
 
@@ -21,6 +22,7 @@ Model & Schema Management.**
   - `AssetGroups` and `AssetTypes` lookup tables, filled with a starter
     classification for each industry picked (a few realistic groups/types per
     layer, not an exhaustive taxonomy - meant to be edited, not final)
+  - an `Associations` table (see below)
   - every layer's `assetgroup`/`assettype` fields wired as cascading
     dropdowns against those lookup tables (Asset Type only offers the types
     of whichever Asset Group is currently chosen)
@@ -30,9 +32,27 @@ Model & Schema Management.**
   There's no dialog for it yet (see below) - for now it's edited through
   that module's own API, or by hand-editing the `AssetGroups`/`AssetTypes`
   tables QGIS already lets you open and edit like any other layer.
+- **Associations Panel** (Plugins menu): select a feature on any network
+  layer to see what contains it, what it contains, what it's attached to
+  (or what's attached to it), and what it's explicitly connected to. Pick an
+  association type and click two features on the map to add a containment,
+  attachment or connectivity association; select one in the list and
+  **Remove** to delete it. Works on whichever utility network's layers are
+  already loaded in the project - it doesn't need to have been created in
+  the current session.
+- **Validate Topology** (Plugins menu): builds a connectivity graph from
+  geometric coincidence (shared endpoints) plus explicit connectivity
+  associations, and lists point features with no connection at all and
+  lines with a fully dangling end. These are reported as warnings, not
+  errors - a feature flagged here may simply not be finished yet. Tracks
+  which areas have been edited since the last check (section 4's "dirty
+  areas") and clears that each time you validate.
 
 ## Known limitations of this phase
 
+- Validation is structural only (isolated features, dangling line ends).
+  There's no Rules Engine yet (section 5), so it can't tell you a
+  connection type isn't *allowed* - only that nothing connects at all.
 - The cascading dropdown widget setup is applied to the in-memory layer
   objects when the network is created and added to the current project; it's
   stored with your project (`.qgz`/`.qgs`) once you save it, but isn't yet
@@ -43,8 +63,13 @@ Model & Schema Management.**
   but only GeoPackage has been exercised against a real database so far -
   there's no PostgreSQL or SQL Server server in this development environment
   to test against yet.
-- No dedicated Classification Manager dialog, associations, topology, rules,
-  tiers/subnetworks, tracing, or any of the later sections of the original
+- Associations reference features by table name + feature id, not a
+  stable global id - fine for a single GeoPackage/PostGIS/SQL Server table
+  with auto-incrementing keys (the normal case), but a feature id reused
+  after a row is deleted and the table vacuumed would point an old
+  association at the wrong feature.
+- No dedicated Classification Manager dialog, Terminals, Rules Engine,
+  Tiers/Subnetworks, Tracing, or any of the later sections of the original
   spec yet. Those are later phases.
 
 ## Development

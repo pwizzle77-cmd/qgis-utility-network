@@ -108,7 +108,7 @@ class SchemaTests(unittest.TestCase):
     def test_every_expected_layer_is_created_and_valid(self):
         layers, _ = self._build(["Electric"])
         expected = {
-            "AssetGroups", "AssetTypes",
+            "AssetGroups", "AssetTypes", "Associations",
             "Electric_Device", "Electric_Line", "Electric_Junction",
             "Electric_Assembly", "Electric_SubnetLine",
             "StructureLine", "StructureJunction", "StructureBoundary",

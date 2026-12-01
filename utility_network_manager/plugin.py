@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from qgis.PyQt.QtGui import QAction, QIcon
+from qgis.PyQt.QtWidgets import QMessageBox
 
 from . import util
 
@@ -16,16 +17,30 @@ class UtilityNetworkPlugin:
     def __init__(self, iface):
         self.iface = iface
         self.actions = []
+        self.associations_panel_widget = None
+        self.dirty_tracker = None
 
     def initGui(self):  # noqa: N802 (QGIS API name)
         icon = QIcon(str(PLUGIN_DIR / "resources" / "icons" / "icon.svg"))
         self.new_network_action = self._add_action(
             icon, util.tr("Create New Utility Network…"), self.create_new_network)
+        self.associations_action = self._add_action(
+            icon, util.tr("Associations Panel"), self.show_associations_panel)
+        self.validate_action = self._add_action(
+            icon, util.tr("Validate Topology…"), self.validate_topology)
 
     def unload(self):
         for action in self.actions:
             self.iface.removePluginMenu(MENU_NAME, action)
             self.iface.removeToolBarIcon(action)
+        if self.dirty_tracker is not None:
+            self.dirty_tracker.stop()
+            self.dirty_tracker = None
+        if self.associations_panel_widget is not None:
+            self.associations_panel_widget.stop()
+            self.iface.mainWindow().removeDockWidget(self.associations_panel_widget)
+            self.associations_panel_widget.deleteLater()
+            self.associations_panel_widget = None
 
     def _add_action(self, icon, text, slot):
         action = QAction(icon, text, self.iface.mainWindow())
@@ -34,6 +49,49 @@ class UtilityNetworkPlugin:
         self.actions.append(action)
         return action
 
+    # -------------------------------------------------------------- network
+    def _active_network_layers(self):
+        """This project's utility network layers, by name; ``None`` (with a
+        message to the user) if none are loaded."""
+        from qgis.core import QgsProject
+        from .core.session import discover_network_layers
+        layers = discover_network_layers(QgsProject.instance())
+        if not layers or "Associations" not in layers:
+            QMessageBox.information(
+                self.iface.mainWindow(), util.tr("Utility Network Manager"),
+                util.tr("No utility network is loaded in this project. "
+                       "Use Create New Utility Network first."))
+            return None
+        return layers
+
+    def _ensure_dirty_tracker(self, layers_by_table):
+        from .core.session import spatial_layers
+        from .core.topology import DirtyAreaTracker
+        if self.dirty_tracker is None:
+            self.dirty_tracker = DirtyAreaTracker(spatial_layers(layers_by_table))
+        return self.dirty_tracker
+
+    # --------------------------------------------------------------- actions
     def create_new_network(self):
         from .ui.new_network_dialog import NewNetworkDialog
         NewNetworkDialog(self.iface).exec()
+
+    def show_associations_panel(self):
+        layers = self._active_network_layers()
+        if layers is None:
+            return
+        if self.associations_panel_widget is not None:
+            self.associations_panel_widget.show()
+            self.associations_panel_widget.raise_()
+            return
+        from .ui.associations_panel import associations_panel
+        self.associations_panel_widget = associations_panel(
+            self.iface, layers, layers["Associations"])
+
+    def validate_topology(self):
+        layers = self._active_network_layers()
+        if layers is None:
+            return
+        tracker = self._ensure_dirty_tracker(layers)
+        from .ui.topology_dialog import TopologyDialog
+        TopologyDialog(self.iface, layers, layers["Associations"], tracker).exec()
