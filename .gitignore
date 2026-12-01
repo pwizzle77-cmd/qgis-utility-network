@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.zip
+dist/
+tests/_tmp_*.gpkg
+symbology-style.db

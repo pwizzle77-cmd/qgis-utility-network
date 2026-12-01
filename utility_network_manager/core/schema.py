@@ -1,0 +1,194 @@
+"""Creates a utility network's tables: one Device, Line, Junction, Assembly
+and SubnetLine layer per domain network; one shared set of Structure Line,
+Structure Junction and Structure Boundary layers; the non-spatial
+JunctionObject and EdgeObject tables; and the classification table every
+Asset Group / Asset Type dropdown is filtered against.
+
+Backend-agnostic: the same field set and the same
+``QgsVectorLayerExporter`` call create the tables whether ``target`` is a
+:class:`~.backend.GeoPackageTarget` or a PostGIS/SQL Server
+:class:`~.backend.DatabaseTarget` - only the destination URI differs
+(``backend.table_uri``).
+"""
+
+from __future__ import annotations
+
+from ..config.classification import ClassificationSet
+from .backend import table_uri
+
+ASSET_GROUP_TABLE = "AssetGroups"
+ASSET_TYPE_TABLE = "AssetTypes"
+NONSPATIAL_CLASSES = {"JunctionObject": None, "EdgeObject": None}
+
+GROUP_TABLE_FIELDS = ("domain_network", "network_class", "asset_group_code", "asset_group")
+TYPE_TABLE_FIELDS = ("domain_network", "network_class", "asset_group_code",
+                     "asset_type_code", "asset_type", "description")
+
+GEOMETRY_QGIS_TYPE = {"point": "Point", "line": "LineString", "polygon": "Polygon", None: "None"}
+
+
+def _common_fields():
+    """Fields on every network class, spatial or not - names match ArcGIS
+    Utility Network's own field names, so data moves between the two."""
+    from qgis.core import QgsField
+    from qgis.PyQt.QtCore import QMetaType
+    return [
+        QgsField("assetgroup", QMetaType.Type.Int),
+        QgsField("assettype", QMetaType.Type.Int),
+        QgsField("lifecyclestatus", QMetaType.Type.QString, len=32),
+        QgsField("enabled", QMetaType.Type.Bool),
+    ]
+
+
+def _extra_fields(class_name: str):
+    from qgis.core import QgsField
+    from qgis.PyQt.QtCore import QMetaType
+    if class_name == "SubnetLine":
+        return [QgsField("subnetworkname", QMetaType.Type.QString, len=120)]
+    return []
+
+
+def _template_layer(name: str, geometry_type: str | None, crs, extra_fields=()):
+    from qgis.core import QgsVectorLayer
+    geom = GEOMETRY_QGIS_TYPE[geometry_type]
+    uri = f"{geom}?crs={crs.authid()}" if geom != "None" else "None"
+    layer = QgsVectorLayer(uri, name, "memory")
+    provider = layer.dataProvider()
+    provider.addAttributes(list(_common_fields()) + list(extra_fields))
+    layer.updateFields()
+    return layer
+
+
+def create_layer(target, table_name: str, geometry_type: str | None, crs,
+                 first_layer: bool, extra_fields=()):
+    """Create one table on ``target``; returns the loaded :class:`QgsVectorLayer`."""
+    from qgis.core import Qgis, QgsVectorLayer, QgsVectorLayerExporter
+    template = _template_layer(table_name, geometry_type, crs, extra_fields)
+    uri, options = table_uri(target, table_name, first_layer, spatial=geometry_type is not None)
+    result, message = QgsVectorLayerExporter.exportLayer(
+        template, uri, target.provider_key(), crs, options=options)
+    if result != Qgis.VectorExportResult.NoError:
+        raise RuntimeError(f"{table_name}: {message}")
+    final_uri = uri if geometry_type is None or target.provider_key() != "ogr" else f"{uri}|layername={table_name}"
+    layer = QgsVectorLayer(final_uri, table_name, target.provider_key())
+    if not layer.isValid():
+        raise RuntimeError(f"{table_name}: created but could not be reopened at {final_uri!r}")
+    return layer
+
+
+def _lookup_fields(field_names):
+    from qgis.core import QgsField
+    from qgis.PyQt.QtCore import QMetaType
+    text_fields = {"domain_network", "network_class", "asset_group", "asset_type", "description"}
+    lengths = {"domain_network": 64, "network_class": 64, "asset_group": 120,
+              "asset_type": 120, "description": 255}
+    return [QgsField(name, QMetaType.Type.QString, len=lengths[name]) if name in text_fields
+           else QgsField(name, QMetaType.Type.Int) for name in field_names]
+
+
+def create_lookup_table(target, table_name: str, field_names, first_layer: bool):
+    """A non-spatial table of plain (name, value) rows: the Asset Group and
+    Asset Type lookup tables every dropdown is filtered against."""
+    from qgis.core import (
+        Qgis, QgsCoordinateReferenceSystem, QgsVectorLayer, QgsVectorLayerExporter,
+    )
+    layer = QgsVectorLayer("None", table_name, "memory")
+    layer.dataProvider().addAttributes(_lookup_fields(field_names))
+    layer.updateFields()
+    uri, options = table_uri(target, table_name, first_layer, spatial=False)
+    result, message = QgsVectorLayerExporter.exportLayer(
+        layer, uri, target.provider_key(), QgsCoordinateReferenceSystem(), options=options)
+    if result != Qgis.VectorExportResult.NoError:
+        raise RuntimeError(f"{table_name}: {message}")
+    final_uri = uri if target.provider_key() != "ogr" else f"{uri}|layername={table_name}"
+    final = QgsVectorLayer(final_uri, table_name, target.provider_key())
+    if not final.isValid():
+        raise RuntimeError(f"{table_name}: created but could not be reopened")
+    return final
+
+
+def fill_lookup_table(layer, field_names, rows):
+    """Write ``rows`` (each matching ``field_names`` in order) into ``layer``.
+
+    Sets attributes by field name, not by position: the table may have a
+    leading ``fid``/primary-key field the row data doesn't include, and its
+    position varies by provider."""
+    from qgis.core import QgsFeature
+    provider = layer.dataProvider()
+    features = []
+    for row in rows:
+        feature = QgsFeature(layer.fields())
+        for field_name, value in zip(field_names, row):
+            feature.setAttribute(field_name, value)
+        features.append(feature)
+    if not features:
+        return
+    ok, _added = provider.addFeatures(features)
+    if not ok:
+        raise RuntimeError(
+            f"{layer.name()}: could not write its rows: {provider.error().message()}")
+
+
+def configure_classification_widgets(layer, group_table, type_table, domain_name, class_name):
+    """Wire ``layer``'s assetgroup/assettype fields as cascading dropdowns:
+    Asset Group lists every group of this (domain, class); Asset Type lists
+    only the asset types of whichever group is currently chosen."""
+    from qgis.core import QgsEditorWidgetSetup
+
+    def quoted(text):
+        return text.replace("'", "''")
+
+    where = f"\"domain_network\" = '{quoted(domain_name)}' AND \"network_class\" = '{quoted(class_name)}'"
+    group_setup = QgsEditorWidgetSetup("ValueRelation", {
+        "Layer": group_table.id(), "Key": "asset_group_code", "Value": "asset_group",
+        "FilterExpression": where, "OrderByValue": True, "AllowNull": True,
+    })
+    type_setup = QgsEditorWidgetSetup("ValueRelation", {
+        "Layer": type_table.id(), "Key": "asset_type_code", "Value": "asset_type",
+        "FilterExpression": f"{where} AND \"asset_group_code\" = current_value('assetgroup')",
+        "OrderByValue": True, "AllowNull": True,
+    })
+    layer.setEditorWidgetSetup(layer.fields().indexFromName("assetgroup"), group_setup)
+    layer.setEditorWidgetSetup(layer.fields().indexFromName("assettype"), type_setup)
+
+
+def create_utility_network(target, classification: ClassificationSet, crs):
+    """Create every table ``classification`` calls for on ``target``: the
+    Asset Group / Asset Type lookup tables (filled with its rows), one
+    Device/Line/Junction/Assembly/SubnetLine layer per domain network, the
+    shared Structure Line/Junction/Boundary layers, and the non-spatial
+    JunctionObject/EdgeObject tables - every layer's assetgroup/assettype
+    fields wired as cascading dropdowns against the lookup tables.
+
+    Returns ``{table_name: QgsVectorLayer}`` for everything created."""
+    from ..config.classification import STRUCTURE_NETWORK
+
+    layers = {}
+    first = True
+
+    def made(layer):
+        nonlocal first
+        layers[layer.name()] = layer
+        first = False
+
+    group_table = create_lookup_table(target, ASSET_GROUP_TABLE, GROUP_TABLE_FIELDS, first)
+    made(group_table)
+    fill_lookup_table(group_table, GROUP_TABLE_FIELDS, classification.group_rows())
+
+    type_table = create_lookup_table(target, ASSET_TYPE_TABLE, TYPE_TABLE_FIELDS, first)
+    made(type_table)
+    fill_lookup_table(type_table, TYPE_TABLE_FIELDS, classification.type_rows())
+
+    for domain_name, domain in classification.domains.items():
+        prefix = "" if domain_name == STRUCTURE_NETWORK else f"{domain_name}_"
+        for class_name, net_class in domain.classes.items():
+            table_name = f"{prefix}{class_name}"
+            layer = create_layer(target, table_name, net_class.geometry_type, crs, first,
+                                 _extra_fields(class_name))
+            configure_classification_widgets(layer, group_table, type_table, domain_name, class_name)
+            made(layer)
+
+    for class_name, geometry_type in NONSPATIAL_CLASSES.items():
+        made(create_layer(target, class_name, geometry_type, crs, first))
+
+    return layers
