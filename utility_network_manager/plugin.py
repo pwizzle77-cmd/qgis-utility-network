@@ -19,6 +19,7 @@ class UtilityNetworkPlugin:
         self.actions = []
         self.associations_panel_widget = None
         self.dirty_tracker = None
+        self.associations_overlay = None
 
     def initGui(self):  # noqa: N802 (QGIS API name)
         icon = QIcon(str(PLUGIN_DIR / "resources" / "icons" / "icon.svg"))
@@ -38,6 +39,11 @@ class UtilityNetworkPlugin:
             icon, util.tr("Run A Trace…"), self.run_trace)
         self.templates_action = self._add_action(
             icon, util.tr("Feature Templates…"), self.edit_templates)
+        self.symbology_action = self._add_action(
+            icon, util.tr("Apply Classification Symbology"), self.apply_symbology)
+        self.show_associations_action = self._add_action(
+            icon, util.tr("Show Associations"), self.toggle_associations_overlay)
+        self.show_associations_action.setCheckable(True)
 
     def unload(self):
         for action in self.actions:
@@ -46,6 +52,9 @@ class UtilityNetworkPlugin:
         if self.dirty_tracker is not None:
             self.dirty_tracker.stop()
             self.dirty_tracker = None
+        if self.associations_overlay is not None:
+            self.associations_overlay.stop()
+            self.associations_overlay = None
         if self.associations_panel_widget is not None:
             self.associations_panel_widget.stop()
             self.iface.mainWindow().removeDockWidget(self.associations_panel_widget)
@@ -156,3 +165,43 @@ class UtilityNetworkPlugin:
         dialog = TemplatesDialog(self.iface, layers)
         dialog.exec()
         dialog.stop()
+
+    def apply_symbology(self):
+        layers = self._active_network_layers()
+        if layers is None:
+            return
+        group_table, type_table = layers.get("AssetGroups"), layers.get("AssetTypes")
+        if group_table is None or type_table is None:
+            return
+        from .core.session import spatial_layers
+        from .core.symbology import apply_classification_symbology
+        from .core.terminals import domain_and_class_of_table
+        count = 0
+        for table_name, layer in spatial_layers(layers).items():
+            parsed = domain_and_class_of_table(table_name)
+            if parsed is None:
+                continue
+            domain_network, network_class = parsed
+            apply_classification_symbology(layer, group_table, type_table, domain_network, network_class)
+            layer.triggerRepaint()
+            count += 1
+        QMessageBox.information(
+            self.iface.mainWindow(), util.tr("Utility Network Manager"),
+            util.tr("Applied classification symbology to {} layer(s).").format(count))
+
+    def toggle_associations_overlay(self):
+        if self.associations_overlay is not None:
+            self.associations_overlay.stop()
+            self.associations_overlay = None
+            self.show_associations_action.setChecked(False)
+            return
+        layers = self._active_network_layers()
+        if layers is None:
+            self.show_associations_action.setChecked(False)
+            return
+        from .core.session import spatial_layers
+        from .ui.associations_overlay import AssociationsOverlay
+        self.associations_overlay = AssociationsOverlay(
+            self.iface.mapCanvas(), spatial_layers(layers), layers["Associations"])
+        self.associations_overlay.show()
+        self.show_associations_action.setChecked(True)

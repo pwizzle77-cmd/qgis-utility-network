@@ -4,11 +4,12 @@ ArcGIS Utility Network concepts for QGIS - domain networks, asset groups/types,
 associations, topology, rules and tracing - over a schema in GeoPackage, PostGIS
 or SQL Server.
 
-This is a large build, done in phases. Current status: **Phase 7, Feature
-Templates, on top of Phase 1's schema, Phase 2's Associations Framework /
-Network Topology Engine, Phase 3's Terminals, Phase 4's Rules Engine,
-Phase 5's Tiers, Subnetworks & Controllers, and Phase 6's Advanced Tracing
-Framework.**
+This is a large build, done in phases. Current status: **Phase 8,
+Visualization (classification symbology and an associations overlay), on
+top of Phase 1's schema, Phase 2's Associations Framework / Network
+Topology Engine, Phase 3's Terminals, Phase 4's Rules Engine, Phase 5's
+Tiers, Subnetworks & Controllers, Phase 6's Advanced Tracing Framework,
+and Phase 7's Feature Templates.**
 
 ## What works now
 
@@ -121,6 +122,21 @@ Framework.**
   defaults onto it). Not a replacement for an Attribute Rule's calculation
   (Phase 4): a rule keeps a field correct on every edit, forever; a
   template is a one-off stamp applied only when you ask for it.
+- **Apply Classification Symbology** (Plugins menu): colors every network
+  layer by a categorized renderer keyed on *both* asset group and asset
+  type together (asset type codes repeat across groups - see Phase 4's
+  README note - so keying on type alone would paint two different asset
+  types the same color), with a distinct color per asset type, a label of
+  `"<asset group> / <asset type>"`, and a grey "Unclassified" category for
+  a feature with no asset group/type set yet. One click, re-run any time.
+- **Show Associations** (Plugins menu, a toggle): draws a dashed connector
+  line between each association's two features on the map, color-coded by
+  type - blue for connectivity, green for containment, orange for
+  attachment. The only way to actually see a non-coincident connectivity
+  association (by design, it has no shared geometry to look at); for
+  containment/attachment it draws one whether or not the two features
+  happen to be coincident, the same as ArcGIS Utility Network's own
+  associations layer.
 
 ## Known limitations of this phase
 
@@ -143,9 +159,19 @@ Framework.**
   to the controller(s)" trace (Phase 5), not a configurable one - it isn't
   built on top of this phase's `run_trace()`, so a subnetwork can't yet be
   bounded by a barrier the way **Run A Trace** can.
-- No "activate a subnetwork/trace result for display" (filtering what's
-  shown on the map rather than just selecting it); that's a Visualization-
-  phase concern.
+- Still no "activate a subnetwork/trace result for display" (filtering
+  what's shown on the map rather than just selecting it) - this phase
+  covers symbology and the associations overlay, not that.
+- Symbology and the associations overlay are both one-shot: re-run Apply
+  Classification Symbology after editing the classification (it doesn't
+  watch for changes), and the overlay (being plain ``QgsRubberBand``s, not
+  a layer) isn't saved with the project and needs re-toggling after a
+  reopen, nor does it refresh itself when you add/remove an association -
+  toggle it off and on again to see the current set.
+- No non-geographic schematic "network diagram" (laying a trace result out
+  in diagram space, detached from real coordinates) - this phase works
+  directly on the real map; that piece of the spec's section 9 isn't
+  built.
 - Choosing a terminal when adding a connectivity association is still a
   dropdown prompt, not true on-map snapping to a terminal's own position
   (the spec's "visual terminal editing").
@@ -180,9 +206,9 @@ Framework.**
   with auto-incrementing keys (the normal case), but a feature id reused
   after a row is deleted and the table vacuumed would point an old
   association at the wrong feature.
-- No dedicated Classification Manager dialog, or any of sections 9-12 of
-  the original spec (visualization/diagrams, admin/config UI, the
-  processing toolbox, or the rest) yet. Those are later phases.
+- No dedicated Classification Manager dialog, or any of sections 10-12 of
+  the original spec (admin/config UI, the processing toolbox, or the
+  rest) yet. Those are later phases.
 
 ## Development
 
