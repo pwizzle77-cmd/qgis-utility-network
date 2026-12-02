@@ -15,7 +15,33 @@ from __future__ import annotations
 
 from ..config.classification import AssetGroup, AssetType, ClassificationSet, DomainNetwork, NetworkClass
 from .schema import GROUP_TABLE_FIELDS, TYPE_TABLE_FIELDS, fill_lookup_table
-from .terminals import domain_and_class_of_table
+from .terminals import domain_and_class_of_table, table_name_for
+
+
+def count_features_using_group(layers_by_table: dict, domain_network: str, network_class: str,
+                               asset_group_code: int) -> int:
+    """How many real features of (``domain_network``, ``network_class``)
+    already have ``asset_group_code`` as their ``assetgroup`` - what
+    removing that group would actually leave with a dangling
+    classification, not just "might"."""
+    layer = layers_by_table.get(table_name_for(domain_network, network_class))
+    if layer is None:
+        return 0
+    from qgis.core import QgsFeatureRequest
+    request = QgsFeatureRequest().setFilterExpression(f'"assetgroup" = {asset_group_code}')
+    return sum(1 for _ in layer.getFeatures(request))
+
+
+def count_features_using_type(layers_by_table: dict, domain_network: str, network_class: str,
+                              asset_group_code: int, asset_type_code: int) -> int:
+    """Same as :func:`count_features_using_group`, scoped to one asset type."""
+    layer = layers_by_table.get(table_name_for(domain_network, network_class))
+    if layer is None:
+        return 0
+    from qgis.core import QgsFeatureRequest
+    request = QgsFeatureRequest().setFilterExpression(
+        f'"assetgroup" = {asset_group_code} AND "assettype" = {asset_type_code}')
+    return sum(1 for _ in layer.getFeatures(request))
 
 
 def known_domain_classes(layers_by_table: dict):

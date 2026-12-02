@@ -142,6 +142,10 @@ class FeatureTerminalsTests(unittest.TestCase):
         self.assertIsNone(T.domain_and_class_of_table("AssetGroups"))
         self.assertIsNone(T.domain_and_class_of_table("JunctionObject"))
 
+    def test_table_name_for_is_the_inverse_of_domain_and_class_of_table(self):
+        self.assertEqual(T.table_name_for("Electric", "Device"), "Electric_Device")
+        self.assertEqual(T.table_name_for("Structure", "StructureJunction"), "StructureJunction")
+
     def test_asset_type_with_no_configuration_returns_none(self):
         self.assertIsNone(T.terminal_configuration_for_asset_type(
             self.at, self.tc, "Electric", "Device", self.transformer_group, self.transformer_type))

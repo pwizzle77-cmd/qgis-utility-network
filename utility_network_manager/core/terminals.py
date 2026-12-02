@@ -31,6 +31,13 @@ def domain_and_class_of_table(table_name: str):
     return None
 
 
+def table_name_for(domain_network: str, network_class: str) -> str:
+    """The inverse of :func:`domain_and_class_of_table`:
+    (``"Electric"``, ``"Device"``) -> ``"Electric_Device"``,
+    (``"Structure"``, ``"StructureJunction"``) -> ``"StructureJunction"``."""
+    return network_class if domain_network == STRUCTURE_NETWORK else f"{domain_network}_{network_class}"
+
+
 def _quoted(text: str) -> str:
     return text.replace("'", "''")
 

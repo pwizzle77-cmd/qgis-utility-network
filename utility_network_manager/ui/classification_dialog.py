@@ -26,6 +26,7 @@ TYPE_ROLE = Qt.ItemDataRole.UserRole
 class ClassificationDialog(QDialog):
     def __init__(self, iface, layers_by_table: dict, parent=None):
         super().__init__(parent or iface.mainWindow())
+        self.layers_by_table = layers_by_table
         self.group_table = layers_by_table["AssetGroups"]
         self.type_table = layers_by_table["AssetTypes"]
         self.classification = C.load_classification_set(
@@ -165,10 +166,15 @@ class ClassificationDialog(QDialog):
         group = self._selected_group()
         if pair is None or group is None:
             return
+        count = C.count_features_using_group(self.layers_by_table, pair[0], pair[1], group.code)
+        if count:
+            usage = util.tr("{} feature(s) currently use it and will be left with a "
+                            "dangling classification.").format(count)
+        else:
+            usage = util.tr("No feature currently uses it.")
         if QMessageBox.question(
                 self, util.tr("Remove Asset Group"),
-                util.tr('Remove "{}" and every asset type under it? Any feature already using '
-                       "one of them will be left with a dangling classification.").format(group.name),
+                util.tr('Remove "{}" and every asset type under it? {}').format(group.name, usage),
         ) != QMessageBox.StandardButton.Yes:
             return
         self.classification.remove_asset_group(pair[0], pair[1], group.name)
@@ -233,10 +239,15 @@ class ClassificationDialog(QDialog):
         asset_type = self._selected_type()
         if pair is None or group is None or asset_type is None:
             return
+        count = C.count_features_using_type(self.layers_by_table, pair[0], pair[1], group.code, asset_type.code)
+        if count:
+            usage = util.tr("{} feature(s) currently use it and will be left with a "
+                            "dangling classification.").format(count)
+        else:
+            usage = util.tr("No feature currently uses it.")
         if QMessageBox.question(
                 self, util.tr("Remove Asset Type"),
-                util.tr('Remove "{}"? Any feature already using it will be left with a dangling '
-                       "classification.").format(asset_type.name),
+                util.tr('Remove "{}"? {}').format(asset_type.name, usage),
         ) != QMessageBox.StandardButton.Yes:
             return
         self.classification.remove_asset_type(pair[0], pair[1], group.name, asset_type.name)

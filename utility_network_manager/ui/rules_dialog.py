@@ -106,11 +106,6 @@ class _NetworkRuleForm(QDialog):
             description=self.description.text().strip(), enabled=self.enabled.isChecked())
 
 
-def _table_name_for(domain: str, network_class: str) -> str:
-    from ..config.classification import STRUCTURE_NETWORK
-    return network_class if domain == STRUCTURE_NETWORK else f"{domain}_{network_class}"
-
-
 class _AttributeRuleForm(QDialog):
     def __init__(self, parent, layers_by_table, group_table, type_table, rule=None):
         super().__init__(parent)
@@ -165,7 +160,8 @@ class _AttributeRuleForm(QDialog):
         form.addRow(buttons)
 
     def _refresh_fields(self, _text=None, current=None):
-        table_name = _table_name_for(self.domain.currentText(), self.network_class.currentText())
+        from ..core.terminals import table_name_for
+        table_name = table_name_for(self.domain.currentText(), self.network_class.currentText())
         layer = self.layers_by_table.get(table_name)
         names = list(layer.fields().names()) if layer is not None else []
         if current and current not in names:

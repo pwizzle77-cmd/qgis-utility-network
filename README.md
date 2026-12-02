@@ -4,16 +4,17 @@ ArcGIS Utility Network concepts for QGIS - domain networks, asset groups/types,
 associations, topology, rules and tracing - over a schema in GeoPackage, PostGIS
 or SQL Server.
 
-This is a large build, done in phases. Current status: **Phase 14, a real
-multi-row editor for Feature Templates' default attributes, on top of
+This is a large build, done in phases. Current status: **Phase 15, a
+feature-usage check before removing an asset group/type, on top of
 Phase 1's schema, Phase 2's Associations Framework / Network Topology
 Engine, Phase 3's Terminals, Phase 4's Rules Engine, Phase 5's Tiers,
 Subnetworks & Controllers, Phase 6's Advanced Tracing Framework, Phase
 7's Feature Templates, Phase 8's Visualization (classification symbology
 and an associations overlay), Phase 9's Classification Manager, Phase
 10's Processing Toolbox, Phase 11's live classification pickers, Phase
-12's automatic classification-dropdown repair on reopen, and Phase 13's
-Subnetwork updates rebuilt on the Tracing Framework.**
+12's automatic classification-dropdown repair on reopen, Phase 13's
+Subnetwork updates rebuilt on the Tracing Framework, and Phase 14's
+Feature Templates default-attributes editor.**
 
 ## What works now
 
@@ -168,6 +169,11 @@ Subnetwork updates rebuilt on the Tracing Framework.**
   removing a whole domain network is still Create New Utility Network's
   job, not this dialog's - doing that here without also dropping or
   creating its tables would just orphan every dropdown that points at it.
+  **Remove** (group or type) now says how many real features currently
+  use it right in the confirmation prompt - "3 feature(s) currently use
+  it and will be left with a dangling classification", or "No feature
+  currently uses it" - instead of a generic warning that didn't say
+  whether removing it was actually safe (see Phase 15 below).
 - **Processing Toolbox**: two algorithms under "Utility Network Manager"
   (search the Processing Toolbox panel, or `qgis:` / the Python console's
   `processing.run("utility_network_manager:...", {...})`):
@@ -228,9 +234,24 @@ Subnetwork updates rebuilt on the Tracing Framework.**
   whose saved field has since stopped existing on that layer keeps it as
   a fallback entry (same "don't silently destroy an untouched value"
   rule as every other picker since Phase 11) rather than dropping it.
+- **Classification Manager usage check**: `core/classification.py`
+  gains `count_features_using_group()`/`count_features_using_type()` -
+  queries the class's own layer directly for its actual `assetgroup`/
+  `assettype` attribute values, not a stored count, so it's always
+  current. `core/terminals.py` also gains `table_name_for()`, the
+  inverse of its own `domain_and_class_of_table()` (needed to find that
+  layer from a domain/class pair), de-duplicating a private copy the
+  Rules Manager's Attribute Rule form already had of the same mapping.
 
 ## Known limitations of this phase
 
+- The usage check only informs, it doesn't block - **Remove** still
+  removes the group/type even when features use it, same as before;
+  the prompt now just tells you the real count instead of a generic
+  "may leave a dangling classification". It also only counts features
+  of that one class's own layer - a Network Rule, Attribute Rule or
+  Feature Template that references the group/type by name isn't
+  checked, and would keep referring to a name that no longer exists.
 - A default row's value is still a plain text cell with no live type
   checking - it's only coerced to the field's real type (int/double/bool/
   text) when the template is actually applied (`core/templates.py`'s own
@@ -293,11 +314,6 @@ Subnetwork updates rebuilt on the Tracing Framework.**
   with auto-incrementing keys (the normal case), but a feature id reused
   after a row is deleted and the table vacuumed would point an old
   association at the wrong feature.
-- Removing an asset group or asset type whose code a feature already uses
-  leaves that feature's dropdown pointing at nothing (a "dangling
-  classification", as the Classification Manager's own removal prompt
-  warns) - there's no check across the actual feature data for whether
-  it's still in use before you remove it.
 - Reordering asset groups/types (the model's own `reorder_asset_groups`/
   `reorder_asset_types`) isn't exposed in the Classification Manager, and
   wouldn't visibly change anything if it were: every dropdown it feeds is

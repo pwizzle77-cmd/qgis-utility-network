@@ -12,7 +12,9 @@ package = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = package
 spec.loader.exec_module(package)
 
-from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsFeatureRequest
+from qgis.core import (
+    QgsApplication, QgsCoordinateReferenceSystem, QgsFeature, QgsFeatureRequest, QgsGeometry, QgsPointXY,
+)
 from qun_under_test.config.classification import starter_classification
 from qun_under_test.config.terminals import TerminalConfiguration
 from qun_under_test.core import classification as C
@@ -97,6 +99,32 @@ class ClassificationStoreTests(unittest.TestCase):
         device = reloaded.domains["Electric"].classes["Device"]
         self.assertIsNone(device.group("Transformer"))
         self.assertEqual({g.name for g in device.asset_groups}, {"Switch", "Breaker"})
+
+    def _add_device(self, group=None, kind=None):
+        feature = QgsFeature(self.layers["Electric_Device"].fields())
+        feature.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(0, 0)))
+        if group is not None:
+            feature.setAttribute("assetgroup", group)
+            feature.setAttribute("assettype", kind)
+        ok, _added = self.layers["Electric_Device"].dataProvider().addFeatures([feature])
+        self.assertTrue(ok)
+
+    def test_count_features_using_group_counts_every_type_under_it(self):
+        self._add_device(group=1, kind=1)  # Transformer / Pad Mounted
+        self._add_device(group=1, kind=2)  # Transformer / Pole Mounted
+        self._add_device(group=2, kind=1)  # Switch / Air Break
+        self._add_device()  # unclassified
+        self.assertEqual(C.count_features_using_group(self.layers, "Electric", "Device", 1), 2)
+        self.assertEqual(C.count_features_using_group(self.layers, "Electric", "Device", 3), 0)
+
+    def test_count_features_using_type_is_scoped_to_one_type(self):
+        self._add_device(group=1, kind=1)
+        self._add_device(group=1, kind=2)
+        self.assertEqual(C.count_features_using_type(self.layers, "Electric", "Device", 1, 1), 1)
+        self.assertEqual(C.count_features_using_type(self.layers, "Electric", "Device", 1, 2), 1)
+
+    def test_count_features_for_an_unknown_class_is_zero(self):
+        self.assertEqual(C.count_features_using_group(self.layers, "Electric", "NoSuchClass", 1), 0)
 
 
 if __name__ == "__main__":

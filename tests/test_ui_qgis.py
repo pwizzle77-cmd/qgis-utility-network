@@ -526,6 +526,33 @@ class UiTests(unittest.TestCase):
             self.layers, self.layers["AssetGroups"], self.layers["AssetTypes"])
         self.assertIsNone(reloaded.domains["Electric"].classes["Device"].group("Capacitor Bank"))
 
+    def test_classification_dialog_remove_warning_counts_features_in_use(self):
+        from unittest.mock import patch
+        from qgis.PyQt.QtWidgets import QMessageBox as _QMessageBox
+        from qun_under_test.ui.classification_dialog import ClassificationDialog
+        _add_point(self.device, 0, 0)  # unclassified, doesn't count
+        feature = QgsFeature(self.device.fields())
+        feature.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(1, 1)))
+        feature.setAttribute("assetgroup", 1)
+        feature.setAttribute("assettype", 1)
+        self.device.dataProvider().addFeatures([feature])
+
+        dialog = ClassificationDialog(self.iface, self.layers)
+        dialog.pair_combo.setCurrentText("Electric/Device")
+        dialog.group_list.setCurrentRow(0)  # Transformer (code 1)
+        with patch("qun_under_test.ui.classification_dialog.QMessageBox.question",
+                  return_value=_QMessageBox.StandardButton.No) as question:
+            dialog._remove_group()
+        message = question.call_args[0][2]
+        self.assertIn("1 feature(s)", message)
+        self.assertEqual(dialog.group_list.count(), 3)  # cancelled (No), nothing removed
+
+        dialog.group_list.setCurrentRow(1)  # Switch (code 2): nothing uses it
+        with patch("qun_under_test.ui.classification_dialog.QMessageBox.question",
+                  return_value=_QMessageBox.StandardButton.No) as question:
+            dialog._remove_group()
+        self.assertIn("No feature currently uses it", question.call_args[0][2])
+
     def test_classification_dialog_terminal_config_id_survives_an_edit(self):
         from qun_under_test.core.terminals import assign_terminal_configuration, save_terminal_configuration
         from qun_under_test.config.terminals import TerminalConfiguration
