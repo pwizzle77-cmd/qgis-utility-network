@@ -51,6 +51,9 @@ class Subnetwork:
     tier_id: int
     name: str
     controllers: list[Controller] = field(default_factory=list)
+    # Barriers bound an update's trace the same way one does in Run A Trace
+    # (core/tracing.py) - a feature it reaches but doesn't trace past.
+    barriers: list[Controller] = field(default_factory=list)
     status: str = DIRTY
     feature_count: int = 0
     line_length: float = 0.0
@@ -58,6 +61,7 @@ class Subnetwork:
     def to_dict(self):
         return {"id": self.id, "tier_id": self.tier_id, "name": self.name,
                 "controllers": [c.to_dict() for c in self.controllers],
+                "barriers": [c.to_dict() for c in self.barriers],
                 "status": self.status, "feature_count": self.feature_count,
                 "line_length": self.line_length}
 
@@ -65,6 +69,7 @@ class Subnetwork:
     def from_dict(cls, data):
         return cls(int(data["id"]), int(data["tier_id"]), str(data["name"]),
                    [Controller.from_dict(c) for c in data.get("controllers", [])],
+                   [Controller.from_dict(c) for c in data.get("barriers", [])],
                    str(data.get("status", DIRTY)), int(data.get("feature_count", 0)),
                    float(data.get("line_length", 0.0)))
 
@@ -119,6 +124,19 @@ class TierSet:
         subnetwork = self.subnetworks[subnetwork_id]
         subnetwork.controllers = [c for c in subnetwork.controllers
                                   if not (c.table == table and c.fid == fid)]
+        subnetwork.status = DIRTY
+
+    def add_barrier(self, subnetwork_id: int, table: str, fid: int):
+        subnetwork = self.subnetworks[subnetwork_id]
+        if any(c.table == table and c.fid == fid for c in subnetwork.barriers):
+            raise ValueError("that feature is already a barrier of this subnetwork")
+        subnetwork.barriers.append(Controller(table, fid))
+        subnetwork.status = DIRTY
+
+    def remove_barrier(self, subnetwork_id: int, table: str, fid: int):
+        subnetwork = self.subnetworks[subnetwork_id]
+        subnetwork.barriers = [c for c in subnetwork.barriers
+                               if not (c.table == table and c.fid == fid)]
         subnetwork.status = DIRTY
 
     def to_dict(self):

@@ -53,6 +53,27 @@ class TierSetModelTests(unittest.TestCase):
         self.assertEqual(sub.controllers, [])
         self.assertEqual(sub.status, DIRTY)
 
+    def test_add_and_remove_barrier_marks_dirty(self):
+        ts = TierSet()
+        tier = ts.add_tier("Electric", "Distribution")
+        sub = ts.add_subnetwork(tier.id, "Feeder 101")
+        sub.status = CLEAN
+        ts.add_barrier(sub.id, "Electric_Device", 9)
+        self.assertEqual(sub.barriers, [Controller("Electric_Device", 9)])
+        self.assertEqual(sub.status, DIRTY)
+        sub.status = CLEAN
+        ts.remove_barrier(sub.id, "Electric_Device", 9)
+        self.assertEqual(sub.barriers, [])
+        self.assertEqual(sub.status, DIRTY)
+
+    def test_duplicate_barrier_is_rejected(self):
+        ts = TierSet()
+        tier = ts.add_tier("Electric", "Distribution")
+        sub = ts.add_subnetwork(tier.id, "Feeder 101")
+        ts.add_barrier(sub.id, "Electric_Device", 9)
+        with self.assertRaises(ValueError):
+            ts.add_barrier(sub.id, "Electric_Device", 9)
+
     def test_duplicate_controller_is_rejected(self):
         ts = TierSet()
         tier = ts.add_tier("Electric", "Distribution")
@@ -187,6 +208,35 @@ class SubnetworkUpdateTests(unittest.TestCase):
         tier_set, tier, subnetwork = self._make_feeder()
         S.update_subnetwork(subnetwork, self.traceable, self.assoc, subnet_line_layer=None)
         self.assertEqual(subnetwork.feature_count, 3)
+
+    def test_update_is_bounded_by_a_barrier(self):
+        """The real point of rebuilding this on tracing.run_trace(): a
+        subnetwork can now be bounded the same way Run A Trace is."""
+        controller = _add_point(self.device, 0, 0)
+        _add_line(self.line, [(0, 0), (10, 0)])
+        barrier_fid = _add_point(self.device, 10, 0)
+        _add_line(self.line, [(10, 0), (20, 0)])
+        _add_point(self.device, 20, 0)
+        tier_set = TierSet()
+        tier = tier_set.add_tier("Electric", "Distribution", rank=1)
+        subnetwork = tier_set.add_subnetwork(tier.id, "Feeder 101", Controller("Electric_Device", controller))
+
+        S.update_subnetwork(subnetwork, self.traceable, self.assoc, subnet_line_layer=self.subnet_line)
+        self.assertEqual(subnetwork.feature_count, 5)  # reaches the far device with no barrier
+
+        tier_set.add_barrier(subnetwork.id, "Electric_Device", barrier_fid)
+        S.update_subnetwork(subnetwork, self.traceable, self.assoc, subnet_line_layer=self.subnet_line)
+        self.assertEqual(subnetwork.feature_count, 3)  # controller, first line, barrier - no further
+        self.assertAlmostEqual(subnetwork.line_length, 10.0)
+
+    def test_barriers_round_trip_through_persistence(self):
+        tier_set, tier, subnetwork = self._make_feeder()
+        tier_set.add_barrier(subnetwork.id, "Electric_Device", 999)
+        S.save_tier(self.tiers_table, tier)
+        S.save_subnetwork(self.subs_table, subnetwork)
+
+        reloaded = S.load_tier_set(self.tiers_table, self.subs_table)
+        self.assertEqual(reloaded.subnetworks[subnetwork.id].barriers, subnetwork.barriers)
 
     def test_persistence_round_trip_including_an_updated_subnetwork(self):
         tier_set, tier, subnetwork = self._make_feeder()

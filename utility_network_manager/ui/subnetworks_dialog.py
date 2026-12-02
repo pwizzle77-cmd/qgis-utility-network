@@ -93,6 +93,20 @@ class SubnetworksDialog(QDialog):
         controllers_layout.addLayout(controller_buttons)
         right_layout.addWidget(controllers_box)
 
+        barriers_box = QGroupBox(util.tr("Barriers (optional)"))
+        barriers_layout = QVBoxLayout(barriers_box)
+        self.barrier_list = QListWidget()
+        barriers_layout.addWidget(self.barrier_list)
+        barrier_buttons = QHBoxLayout()
+        self.add_barrier_button = QPushButton(util.tr("Add Barrier (click map)"))
+        self.add_barrier_button.clicked.connect(self._start_picking_barrier)
+        remove_barrier = QPushButton(util.tr("Remove Barrier"))
+        remove_barrier.clicked.connect(self._remove_barrier)
+        barrier_buttons.addWidget(self.add_barrier_button)
+        barrier_buttons.addWidget(remove_barrier)
+        barriers_layout.addLayout(barrier_buttons)
+        right_layout.addWidget(barriers_box)
+
         self.status_label = QLabel("")
         self.status_label.setWordWrap(True)
         right_layout.addWidget(self.status_label)
@@ -189,6 +203,7 @@ class SubnetworksDialog(QDialog):
 
     def _subnetwork_selected(self, item, _previous):
         self._refresh_controller_list()
+        self._refresh_barrier_list()
 
     def _add_subnetwork(self):
         tier = self._selected_tier()
@@ -281,5 +296,50 @@ class SubnetworksDialog(QDialog):
             return
         table_name, fid = item.data(SUBNETWORK_ROLE)
         self.tier_set.remove_controller(subnetwork.id, table_name, fid)
+        S.save_subnetwork(self.subnetwork_table, subnetwork)
+        self._refresh_subnetwork_list(select_id=subnetwork.id)
+
+    # ------------------------------------------------------------ barriers
+    def _refresh_barrier_list(self):
+        self.barrier_list.clear()
+        subnetwork = self._selected_subnetwork()
+        if subnetwork is None:
+            return
+        for barrier in subnetwork.barriers:
+            item = QListWidgetItem(_label(barrier.table, barrier.fid))
+            item.setData(SUBNETWORK_ROLE, (barrier.table, barrier.fid))
+            self.barrier_list.addItem(item)
+
+    def _start_picking_barrier(self):
+        subnetwork = self._selected_subnetwork()
+        if subnetwork is None:
+            QMessageBox.information(self, util.tr("Add Barrier"), util.tr("Select a subnetwork first."))
+            return
+        self.status_label.setText(util.tr(
+            "Click a feature on the map to make it a barrier - the update traces up to it, but no further…"))
+        self._tool = _PickFeatureTool(self.canvas, self.traceable_layers, self._on_barrier_picked)
+        self.canvas.setMapTool(self._tool)
+
+    def _on_barrier_picked(self, table_name, fid):
+        self._deactivate_tool()
+        subnetwork = self._selected_subnetwork()
+        if subnetwork is None:
+            return
+        try:
+            self.tier_set.add_barrier(subnetwork.id, table_name, fid)
+        except ValueError as err:
+            self.status_label.setText(str(err))
+            return
+        S.save_subnetwork(self.subnetwork_table, subnetwork)
+        self._refresh_subnetwork_list(select_id=subnetwork.id)
+        self.status_label.setText(util.tr("Added barrier {}.").format(_label(table_name, fid)))
+
+    def _remove_barrier(self):
+        subnetwork = self._selected_subnetwork()
+        item = self.barrier_list.currentItem()
+        if subnetwork is None or item is None:
+            return
+        table_name, fid = item.data(SUBNETWORK_ROLE)
+        self.tier_set.remove_barrier(subnetwork.id, table_name, fid)
         S.save_subnetwork(self.subnetwork_table, subnetwork)
         self._refresh_subnetwork_list(select_id=subnetwork.id)

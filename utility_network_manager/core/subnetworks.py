@@ -1,13 +1,15 @@
 """Tiers, Subnetworks & Controllers' feature-facing half: persistence for
 Tiers/Subnetworks (the pure model is ``config/tiers.py``), and updating a
-subnetwork by tracing connectivity from its controller(s) within its own
-domain network, writing the traced extent and summary statistics to a
-SubnetLine feature - section 6 of the plugin's spec.
+subnetwork by tracing connectivity from its controller(s), optionally
+bounded by its barrier(s), within its own domain network, writing the
+traced extent and summary statistics to a SubnetLine feature - section 6
+of the plugin's spec.
 
-Not the general Tracing Framework (section 7, a later phase): this is the
-one specific trace a subnetwork update needs ("everything connected to the
-controller(s)"), reusing topology.py's connectivity graph rather than
-building a second one.
+Built on the general Tracing Framework's Connected trace (``core/
+tracing.py``, section 7) rather than its own - a subnetwork update used to
+run its own fixed BFS before that existed; this is the one specific
+question it asks of it ("everything connected to the controller(s),
+bounded by any barriers"), not the framework itself.
 """
 
 from __future__ import annotations
@@ -15,30 +17,18 @@ from __future__ import annotations
 import json
 
 from ..config.tiers import CLEAN, Controller, Subnetwork, Tier, TierSet
-from .associations import logical_connections_of
+from . import tracing as T
 from .table_rows import delete_row, upsert_row
-from .topology import build_coincidence_graph, coincident_neighbors
 
 
 def trace_from_controllers(layers_by_table: dict, associations_layer, controllers, tolerance: float = 0.0):
     """Every feature reachable from ``controllers`` (an iterable of
-    ``(table_name, fid)`` pairs) by connectivity, coincident or explicit,
-    breadth-first so a loop in the network can't recurse forever. Includes
-    the controllers themselves."""
-    graph = build_coincidence_graph(layers_by_table, tolerance)
-    seen = set(controllers)
-    frontier = list(seen)
-    while frontier:
-        table_name, fid = frontier.pop()
-        if table_name not in layers_by_table:
-            continue
-        neighbors = coincident_neighbors(graph, layers_by_table, table_name, fid, tolerance)
-        neighbors |= set(logical_connections_of(associations_layer, table_name, fid))
-        for neighbor in neighbors:
-            if neighbor not in seen:
-                seen.add(neighbor)
-                frontier.append(neighbor)
-    return seen
+    ``(table_name, fid)`` pairs) by connectivity, coincident or explicit -
+    a thin wrapper around the Tracing Framework's Connected trace, kept
+    for callers that only want a plain reachability set; ``update_subnetwork``
+    calls ``tracing.run_trace`` directly so it can also pass barriers."""
+    result = T.run_trace(layers_by_table, associations_layer, controllers, T.TraceConfig(T.CONNECTED), tolerance)
+    return result.features
 
 
 def _write_subnet_line(subnet_line_layer, subnetwork_name: str, geometry):
@@ -79,7 +69,9 @@ def update_subnetwork(subnetwork: Subnetwork, layers_by_table: dict,
     from qgis.core import QgsGeometry, QgsWkbTypes
 
     controllers = {(c.table, c.fid) for c in subnetwork.controllers}
-    traced = trace_from_controllers(layers_by_table, associations_layer, controllers, tolerance)
+    barriers = {(c.table, c.fid) for c in subnetwork.barriers}
+    config = T.TraceConfig(T.CONNECTED, barriers=barriers)
+    traced = T.run_trace(layers_by_table, associations_layer, controllers, config, tolerance).features
 
     geometries = []
     line_length = 0.0
@@ -111,8 +103,9 @@ def load_tier_set(tier_table, subnetwork_table) -> TierSet:
     subnetworks = {}
     for f in subnetwork_table.getFeatures():
         controllers = [Controller.from_dict(c) for c in json.loads(f["controllers_json"] or "[]")]
+        barriers = [Controller.from_dict(c) for c in json.loads(f["barriers_json"] or "[]")]
         subnetwork = Subnetwork(int(f["subnetwork_id"]), int(f["tier_id"]), f["name"], controllers,
-                                f["status"], int(f["feature_count"]), float(f["line_length"]))
+                                barriers, f["status"], int(f["feature_count"]), float(f["line_length"]))
         subnetworks[subnetwork.id] = subnetwork
     return TierSet(tiers, subnetworks)
 
@@ -129,6 +122,7 @@ def save_subnetwork(subnetwork_table, subnetwork: Subnetwork):
         "subnetwork_id": subnetwork.id, "tier_id": subnetwork.tier_id, "name": subnetwork.name,
         "status": subnetwork.status,
         "controllers_json": json.dumps([c.to_dict() for c in subnetwork.controllers]),
+        "barriers_json": json.dumps([c.to_dict() for c in subnetwork.barriers]),
         "feature_count": subnetwork.feature_count, "line_length": subnetwork.line_length,
     })
 

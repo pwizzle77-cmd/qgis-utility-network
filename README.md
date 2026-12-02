@@ -4,14 +4,15 @@ ArcGIS Utility Network concepts for QGIS - domain networks, asset groups/types,
 associations, topology, rules and tracing - over a schema in GeoPackage, PostGIS
 or SQL Server.
 
-This is a large build, done in phases. Current status: **Phase 12,
-reapplying classification dropdowns on reopen, on top of Phase 1's
+This is a large build, done in phases. Current status: **Phase 13,
+Subnetwork updates rebuilt on the Tracing Framework, on top of Phase 1's
 schema, Phase 2's Associations Framework / Network Topology Engine,
 Phase 3's Terminals, Phase 4's Rules Engine, Phase 5's Tiers, Subnetworks
 & Controllers, Phase 6's Advanced Tracing Framework, Phase 7's Feature
 Templates, Phase 8's Visualization (classification symbology and an
 associations overlay), Phase 9's Classification Manager, Phase 10's
-Processing Toolbox, and Phase 11's live classification pickers.**
+Processing Toolbox, Phase 11's live classification pickers, and Phase
+12's automatic classification-dropdown repair on reopen.**
 
 ## What works now
 
@@ -99,14 +100,16 @@ Processing Toolbox, and Phase 11's live classification pickers.**
   (picked from the live classification, same as Rules - see Phase 11
   below; e.g. **Transmission**/**Distribution**, with a rank - higher is
   further upstream), then a **Subnetwork** within it, rooted at one or more
-  **controller** features (click **Add Controller** then click the map).
-  **Update** traces everything connected to the controllers - coincident or
-  explicit, the same engine Validate Topology uses - and writes the result's
-  total feature count and line length onto the subnetwork, plus its traced
-  line extent onto the tier's domain `SubnetLine` layer (one feature per
-  subnetwork, replaced in place on the next update, never duplicated). A
-  subnetwork starts, and stays, "dirty" until its next update; adding or
-  removing a controller marks it dirty again.
+  **controller** features and, optionally, one or more **barrier** features
+  (click **Add Controller**/**Add Barrier**, then click the map for either).
+  **Update** runs the same Connected trace **Run A Trace** does (Phase 6's
+  `tracing.run_trace()` - a subnetwork's own update isn't a separate, fixed
+  trace anymore, see Phase 13 below), bounded by any barriers, and writes
+  the result's total feature count and line length onto the subnetwork,
+  plus its traced line extent onto the tier's domain `SubnetLine` layer
+  (one feature per subnetwork, replaced in place on the next update, never
+  duplicated). A subnetwork starts, and stays, "dirty" until its next
+  update; adding or removing a controller or barrier marks it dirty again.
 - **Run A Trace** (Plugins menu): pick a trace type - **Connected** (every-
   thing reachable), **Isolation** (the same, meant to be bounded by
   barriers - see below), **Upstream**/**Downstream** (follows the flow
@@ -203,9 +206,23 @@ Processing Toolbox, and Phase 11's live classification pickers.**
   `readProject` signal), plus a **Reapply Classification Dropdowns**
   action (Plugins menu) for when layers are added to a project without a
   full reload - e.g. dragged in from the Browser panel one at a time.
+- **Subnetwork updates on the Tracing Framework**: Find Subnetworks'
+  **Update** is rebuilt on top of Phase 6's `tracing.run_trace()` instead
+  of its own fixed BFS - `core/subnetworks.py` used to duplicate that
+  logic before the Tracing Framework existed to generalize it. A
+  subnetwork can now have **Barriers** too (its own list, click the map,
+  right next to Controllers): Update stops at a barrier instead of
+  tracing past it, the same as **Run A Trace**. Barriers persist with the
+  subnetwork (a new `barriers_json` column) and round-trip through JSON
+  the same way controllers already did. `trace_from_controllers()` stays
+  as a thin wrapper for anything that only wants a plain reachability set.
 
 ## Known limitations of this phase
 
+- A subnetwork's barrier shares the exact same coincidence-clique caveat
+  documented for **Run A Trace** in Phase 6: it cuts the update's trace
+  only at a point where it's the only barrier present, same mechanism,
+  same limits.
 - The automatic re-wiring only fires on `QgsProject`'s `readProject`
   signal (opening a project) - adding a utility network's layers to an
   already-open project one at a time with no project load at all (e.g.
@@ -223,10 +240,6 @@ Processing Toolbox, and Phase 11's live classification pickers.**
   is for **Apply To Selected Feature** only, onto one you drew with QGIS's
   own editing tools first - there's no "digitize a line from a template"
   tool yet.
-- A subnetwork's own Update still runs its one fixed "everything connected
-  to the controller(s)" trace (Phase 5), not a configurable one - it isn't
-  built on top of this phase's `run_trace()`, so a subnetwork can't yet be
-  bounded by a barrier the way **Run A Trace** can.
 - Still no "activate a subnetwork/trace result for display" (filtering
   what's shown on the map rather than just selecting it) - this phase
   covers symbology and the associations overlay, not that.

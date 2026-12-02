@@ -325,6 +325,46 @@ class UiTests(unittest.TestCase):
             dialog._remove_tier()
         self.assertEqual(self.layers["Tiers"].featureCount(), 0)
 
+    def test_subnetworks_dialog_barrier_bounds_the_update(self):
+        from unittest.mock import patch
+        line = self.layers["Electric_Line"]
+        controller_fid = _add_point(self.device, 0, 0)
+        _add_line(line, [(0, 0), (10, 0)])
+        barrier_fid = _add_point(self.device, 10, 0)
+        _add_line(line, [(10, 0), (20, 0)])
+        _add_point(self.device, 20, 0)
+
+        dialog = SubnetworksDialog(self.iface, self.layers, self.layers["Associations"])
+        self.addCleanup(dialog.stop)
+        with patch("qun_under_test.ui.subnetworks_dialog.QInputDialog.getItem",
+                  return_value=("Electric", True)), \
+             patch("qun_under_test.ui.subnetworks_dialog.QInputDialog.getText",
+                  return_value=("Distribution", True)), \
+             patch("qun_under_test.ui.subnetworks_dialog.QInputDialog.getInt", return_value=(1, True)):
+            dialog._add_tier()
+        with patch("qun_under_test.ui.subnetworks_dialog.QInputDialog.getText",
+                  return_value=("Feeder 101", True)):
+            dialog._add_subnetwork()
+        subnetwork = dialog._selected_subnetwork()
+        dialog._start_picking_controller()
+        dialog._on_controller_picked("Electric_Device", controller_fid)
+
+        dialog._update_subnetwork()
+        self.assertEqual(subnetwork.feature_count, 5)  # reaches the far device with no barrier
+
+        dialog._start_picking_barrier()
+        self.assertIs(self.canvas.mapTool(), dialog._tool)
+        dialog._on_barrier_picked("Electric_Device", barrier_fid)
+        self.assertEqual(dialog.barrier_list.count(), 1)
+        self.assertIsNone(dialog._tool)
+
+        dialog._update_subnetwork()
+        self.assertEqual(subnetwork.feature_count, 3)  # controller, first line, barrier - no further
+
+        dialog.barrier_list.setCurrentRow(0)
+        dialog._remove_barrier()
+        self.assertEqual(subnetwork.barriers, [])
+
     def test_trace_dialog_connected_trace_selects_the_result_on_the_map(self):
         from qun_under_test.ui.trace_dialog import TraceDialog
         line = self.layers["Electric_Line"]

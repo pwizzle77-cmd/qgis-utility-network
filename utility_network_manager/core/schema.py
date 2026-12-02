@@ -53,7 +53,7 @@ ATTRIBUTE_RULE_FIELDS = ("rule_id", "kind", "domain", "network_class", "asset_gr
                          "asset_type", "field_name", "expression", "enabled", "description")
 TIER_FIELDS = ("tier_id", "domain_network", "name", "rank")
 SUBNETWORK_FIELDS = ("subnetwork_id", "tier_id", "name", "status", "controllers_json",
-                     "feature_count", "line_length")
+                     "barriers_json", "feature_count", "line_length")
 # defaults_json holds {field_name: value} for whatever extra attributes the
 # template sets beyond its asset group/type; table_name names the network
 # class it applies to, same spelling as that layer's own table name.
@@ -121,7 +121,7 @@ SYSTEM_FIELD_LENGTHS = {
     "rule_type": 32, "from_domain": 64, "from_class": 64, "from_asset_group": 120,
     "from_asset_type": 120, "to_domain": 64, "to_class": 64, "to_asset_group": 120,
     "to_asset_type": 120, "kind": 16, "domain": 64,
-    "field_name": 64, "expression": 0, "controllers_json": 0, "status": 16,
+    "field_name": 64, "expression": 0, "controllers_json": 0, "barriers_json": 0, "status": 16,
     "table_name": 64, "defaults_json": 0,
 }
 # These stay boolean/double, not the Int default every other non-text field gets.
