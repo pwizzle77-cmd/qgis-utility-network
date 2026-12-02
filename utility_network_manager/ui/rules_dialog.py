@@ -15,38 +15,66 @@ from ..config.rules import ATTRIBUTE_RULE_KINDS, RuleSet
 from ..core.schema import ASSOCIATION_TYPES
 from .. import util
 from ..core import rules as R
+from . import classification_picker as CP
 
 RULE_ROLE = Qt.ItemDataRole.UserRole
 
 
-def _blank(text):
-    return text.strip() or None
+def _name_or_none(combo) -> str | None:
+    text = combo.currentText()
+    return None if text == CP.ANY_LABEL else text
+
+
+def _set_classification(domain_combo, class_combo, group_combo, type_combo,
+                        layers_by_table, group_table, type_table,
+                        domain, class_name, group, asset_type):
+    """Pre-fills an existing rule's four combos directly through the
+    picker's own populate functions (not ``setCurrentText``), so a
+    domain/class/group/type that's since stopped existing is kept as a
+    fallback entry instead of silently swapped for whatever the cascade
+    would otherwise default to."""
+    CP.populate_domain_combo(domain_combo, layers_by_table, current=domain)
+    CP.populate_class_combo(class_combo, layers_by_table, domain, current=class_name)
+    CP.populate_group_combo(group_combo, group_table, domain, class_name, current=group, allow_blank=True)
+    group_code = group_combo.currentData()
+    CP.populate_type_combo(type_combo, type_table, domain, class_name, group_code,
+                           current=asset_type, allow_blank=True)
 
 
 class _NetworkRuleForm(QDialog):
-    """Collects one Network Rule's fields; names (domain/class/asset group/
-    type), not ids - typed by hand, since there's no live picker here yet
-    (see the README's "known limitations" for this phase)."""
+    """Collects one Network Rule's fields; domain/class/asset group/type
+    picked from the live classification (``ui/classification_picker.py``),
+    not typed by hand."""
 
-    def __init__(self, parent, rule=None):
+    def __init__(self, parent, layers_by_table, group_table, type_table, rule=None):
         super().__init__(parent)
         self.setWindowTitle(util.tr("Network Rule"))
         form = QFormLayout(self)
         self.rule_type = QComboBox()
         self.rule_type.addItems(list(ASSOCIATION_TYPES))
         form.addRow(util.tr("Type"), self.rule_type)
-        self.fields = {}
-        for key, label in (
-            ("from_domain", util.tr("From domain")), ("from_class", util.tr("From class")),
-            ("from_asset_group", util.tr("From asset group (blank = any)")),
-            ("from_asset_type", util.tr("From asset type (blank = any)")),
-            ("to_domain", util.tr("To domain")), ("to_class", util.tr("To class")),
-            ("to_asset_group", util.tr("To asset group (blank = any)")),
-            ("to_asset_type", util.tr("To asset type (blank = any)")),
+
+        self.from_domain, self.from_class = QComboBox(), QComboBox()
+        self.from_group, self.from_type = QComboBox(), QComboBox()
+        self.to_domain, self.to_class = QComboBox(), QComboBox()
+        self.to_group, self.to_type = QComboBox(), QComboBox()
+        for label, combo in (
+            (util.tr("From domain"), self.from_domain), (util.tr("From class"), self.from_class),
+            (util.tr("From asset group (any if unset)"), self.from_group),
+            (util.tr("From asset type (any if unset)"), self.from_type),
+            (util.tr("To domain"), self.to_domain), (util.tr("To class"), self.to_class),
+            (util.tr("To asset group (any if unset)"), self.to_group),
+            (util.tr("To asset type (any if unset)"), self.to_type),
         ):
-            edit = QLineEdit()
-            form.addRow(label, edit)
-            self.fields[key] = edit
+            form.addRow(label, combo)
+
+        CP.wire_cascade(self.from_domain, self.from_class, self.from_group, self.from_type,
+                       layers_by_table, group_table, type_table,
+                       allow_blank_group=True, allow_blank_type=True)
+        CP.wire_cascade(self.to_domain, self.to_class, self.to_group, self.to_type,
+                       layers_by_table, group_table, type_table,
+                       allow_blank_group=True, allow_blank_type=True)
+
         self.description = QLineEdit()
         form.addRow(util.tr("Description"), self.description)
         self.enabled = QCheckBox(util.tr("Enabled"))
@@ -54,8 +82,12 @@ class _NetworkRuleForm(QDialog):
         form.addRow(self.enabled)
         if rule is not None:
             self.rule_type.setCurrentText(rule.rule_type)
-            for key, edit in self.fields.items():
-                edit.setText(getattr(rule, key) or "")
+            _set_classification(self.from_domain, self.from_class, self.from_group, self.from_type,
+                               layers_by_table, group_table, type_table,
+                               rule.from_domain, rule.from_class, rule.from_asset_group, rule.from_asset_type)
+            _set_classification(self.to_domain, self.to_class, self.to_group, self.to_type,
+                               layers_by_table, group_table, type_table,
+                               rule.to_domain, rule.to_class, rule.to_asset_group, rule.to_asset_type)
             self.description.setText(rule.description)
             self.enabled.setChecked(rule.enabled)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
@@ -67,35 +99,46 @@ class _NetworkRuleForm(QDialog):
     def values(self):
         return dict(
             rule_type=self.rule_type.currentText(),
-            from_domain=self.fields["from_domain"].text().strip(),
-            from_class=self.fields["from_class"].text().strip(),
-            from_asset_group=_blank(self.fields["from_asset_group"].text()),
-            from_asset_type=_blank(self.fields["from_asset_type"].text()),
-            to_domain=self.fields["to_domain"].text().strip(),
-            to_class=self.fields["to_class"].text().strip(),
-            to_asset_group=_blank(self.fields["to_asset_group"].text()),
-            to_asset_type=_blank(self.fields["to_asset_type"].text()),
+            from_domain=self.from_domain.currentText(), from_class=self.from_class.currentText(),
+            from_asset_group=_name_or_none(self.from_group), from_asset_type=_name_or_none(self.from_type),
+            to_domain=self.to_domain.currentText(), to_class=self.to_class.currentText(),
+            to_asset_group=_name_or_none(self.to_group), to_asset_type=_name_or_none(self.to_type),
             description=self.description.text().strip(), enabled=self.enabled.isChecked())
 
 
+def _table_name_for(domain: str, network_class: str) -> str:
+    from ..config.classification import STRUCTURE_NETWORK
+    return network_class if domain == STRUCTURE_NETWORK else f"{domain}_{network_class}"
+
+
 class _AttributeRuleForm(QDialog):
-    def __init__(self, parent, rule=None):
+    def __init__(self, parent, layers_by_table, group_table, type_table, rule=None):
         super().__init__(parent)
+        self.layers_by_table = layers_by_table
         self.setWindowTitle(util.tr("Attribute Rule"))
         form = QFormLayout(self)
         self.kind = QComboBox()
         self.kind.addItems(list(ATTRIBUTE_RULE_KINDS))
         form.addRow(util.tr("Kind"), self.kind)
-        self.fields = {}
-        for key, label in (
-            ("domain", util.tr("Domain")), ("network_class", util.tr("Network class")),
-            ("asset_group", util.tr("Asset group (blank = any)")),
-            ("asset_type", util.tr("Asset type (blank = any)")),
-            ("field_name", util.tr("Field")),
+
+        self.domain, self.network_class = QComboBox(), QComboBox()
+        self.asset_group, self.asset_type = QComboBox(), QComboBox()
+        self.field_name = QComboBox()
+        for label, combo in (
+            (util.tr("Domain"), self.domain), (util.tr("Network class"), self.network_class),
+            (util.tr("Asset group (any if unset)"), self.asset_group),
+            (util.tr("Asset type (any if unset)"), self.asset_type),
+            (util.tr("Field"), self.field_name),
         ):
-            edit = QLineEdit()
-            form.addRow(label, edit)
-            self.fields[key] = edit
+            form.addRow(label, combo)
+
+        CP.wire_cascade(self.domain, self.network_class, self.asset_group, self.asset_type,
+                       layers_by_table, group_table, type_table,
+                       allow_blank_group=True, allow_blank_type=True)
+        self.domain.currentTextChanged.connect(self._refresh_fields)
+        self.network_class.currentTextChanged.connect(self._refresh_fields)
+        self._refresh_fields()
+
         self.expression = QLineEdit()
         self.expression.setToolTip(util.tr(
             "A QGIS expression: a constraint must evaluate true to save; "
@@ -108,8 +151,10 @@ class _AttributeRuleForm(QDialog):
         form.addRow(self.enabled)
         if rule is not None:
             self.kind.setCurrentText(rule.kind)
-            for key, edit in self.fields.items():
-                edit.setText(getattr(rule, key) or "")
+            _set_classification(self.domain, self.network_class, self.asset_group, self.asset_type,
+                               layers_by_table, group_table, type_table,
+                               rule.domain, rule.network_class, rule.asset_group, rule.asset_type)
+            self._refresh_fields(current=rule.field_name)
             self.expression.setText(rule.expression)
             self.description.setText(rule.description)
             self.enabled.setChecked(rule.enabled)
@@ -119,13 +164,27 @@ class _AttributeRuleForm(QDialog):
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
 
+    def _refresh_fields(self, _text=None, current=None):
+        table_name = _table_name_for(self.domain.currentText(), self.network_class.currentText())
+        layer = self.layers_by_table.get(table_name)
+        names = list(layer.fields().names()) if layer is not None else []
+        if current and current not in names:
+            names = names + [current]
+        self.field_name.blockSignals(True)
+        self.field_name.clear()
+        self.field_name.addItems(names)
+        if current:
+            index = self.field_name.findText(current)
+            if index >= 0:
+                self.field_name.setCurrentIndex(index)
+        self.field_name.blockSignals(False)
+
     def values(self):
         return dict(
-            kind=self.kind.currentText(), domain=self.fields["domain"].text().strip(),
-            network_class=self.fields["network_class"].text().strip(),
-            asset_group=_blank(self.fields["asset_group"].text()),
-            asset_type=_blank(self.fields["asset_type"].text()),
-            field_name=self.fields["field_name"].text().strip(),
+            kind=self.kind.currentText(), domain=self.domain.currentText(),
+            network_class=self.network_class.currentText(),
+            asset_group=_name_or_none(self.asset_group), asset_type=_name_or_none(self.asset_type),
+            field_name=self.field_name.currentText(),
             expression=self.expression.text().strip(),
             description=self.description.text().strip(), enabled=self.enabled.isChecked())
 
@@ -215,7 +274,7 @@ class RulesDialog(QDialog):
         return None if item is None else self.rule_set.network_rules.get(item.data(RULE_ROLE))
 
     def _add_network_rule(self):
-        form = _NetworkRuleForm(self)
+        form = _NetworkRuleForm(self, self.layers_by_table, self.ag_table, self.at_table)
         if form.exec() != QDialog.DialogCode.Accepted:
             return
         rule = self.rule_set.add_network_rule(**form.values())
@@ -226,7 +285,7 @@ class RulesDialog(QDialog):
         rule = self._selected_network_rule()
         if rule is None:
             return
-        form = _NetworkRuleForm(self, rule)
+        form = _NetworkRuleForm(self, self.layers_by_table, self.ag_table, self.at_table, rule)
         if form.exec() != QDialog.DialogCode.Accepted:
             return
         for key, value in form.values().items():
@@ -281,7 +340,7 @@ class RulesDialog(QDialog):
             R.apply_attribute_rules(layer, name, self.rule_set, self.ag_table, self.at_table)
 
     def _add_attribute_rule(self):
-        form = _AttributeRuleForm(self)
+        form = _AttributeRuleForm(self, self.layers_by_table, self.ag_table, self.at_table)
         if form.exec() != QDialog.DialogCode.Accepted:
             return
         self._clear_all_attribute_rules()
@@ -294,7 +353,7 @@ class RulesDialog(QDialog):
         rule = self._selected_attribute_rule()
         if rule is None:
             return
-        form = _AttributeRuleForm(self, rule)
+        form = _AttributeRuleForm(self, self.layers_by_table, self.ag_table, self.at_table, rule)
         if form.exec() != QDialog.DialogCode.Accepted:
             return
         self._clear_all_attribute_rules()

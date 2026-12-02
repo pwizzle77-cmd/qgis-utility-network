@@ -288,8 +288,10 @@ class UiTests(unittest.TestCase):
         dialog = SubnetworksDialog(self.iface, self.layers, self.layers["Associations"])
         self.addCleanup(dialog.stop)
 
-        with patch("qun_under_test.ui.subnetworks_dialog.QInputDialog.getText",
-                  side_effect=[("Electric", True), ("Distribution", True)]), \
+        with patch("qun_under_test.ui.subnetworks_dialog.QInputDialog.getItem",
+                  return_value=("Electric", True)), \
+             patch("qun_under_test.ui.subnetworks_dialog.QInputDialog.getText",
+                  return_value=("Distribution", True)), \
              patch("qun_under_test.ui.subnetworks_dialog.QInputDialog.getInt", return_value=(1, True)):
             dialog._add_tier()
         self.assertEqual(self.layers["Tiers"].featureCount(), 1)
@@ -500,6 +502,65 @@ class UiTests(unittest.TestCase):
         row = next(self.layers["AssetTypes"].getFeatures(QgsFeatureRequest().setFilterExpression(
             '"network_class" = \'Device\' AND "asset_group_code" = 1 AND "asset_type_code" = 1')))
         self.assertEqual(row["terminal_config_id"], 1)
+
+    def test_network_rule_form_group_type_combos_cascade_from_domain_class(self):
+        from qun_under_test.ui.rules_dialog import _NetworkRuleForm
+        form = _NetworkRuleForm(self.win, self.layers, self.layers["AssetGroups"], self.layers["AssetTypes"])
+        self.addCleanup(form.deleteLater)
+        form.from_domain.setCurrentText("Electric")
+        form.from_class.setCurrentText("Device")
+        self.assertEqual({form.from_group.itemText(i) for i in range(form.from_group.count())},
+                         {"(any)", "Transformer", "Switch", "Breaker"})
+        form.from_group.setCurrentIndex(form.from_group.findText("Switch"))
+        self.assertEqual({form.from_type.itemText(i) for i in range(form.from_type.count())},
+                         {"(any)", "Air Break", "Recloser", "Fuse"})
+
+    def test_network_rule_form_preserves_a_stale_asset_group_on_edit(self):
+        from qun_under_test.config.rules import NetworkRule
+        from qun_under_test.ui.rules_dialog import _NetworkRuleForm
+        rule = NetworkRule(1, "connectivity", "Electric", "Device", "Electric", "Device",
+                           from_asset_group="GhostGroup", from_asset_type="GhostType")
+        form = _NetworkRuleForm(self.win, self.layers, self.layers["AssetGroups"],
+                               self.layers["AssetTypes"], rule)
+        self.addCleanup(form.deleteLater)
+        self.assertEqual(form.from_group.currentText(), "GhostGroup")
+        self.assertEqual(form.from_type.currentText(), "GhostType")
+        values = form.values()
+        self.assertEqual(values["from_asset_group"], "GhostGroup")
+        self.assertEqual(values["from_asset_type"], "GhostType")
+
+    def test_attribute_rule_form_field_picker_lists_the_layers_real_fields(self):
+        from qun_under_test.ui.rules_dialog import _AttributeRuleForm
+        form = _AttributeRuleForm(self.win, self.layers, self.layers["AssetGroups"], self.layers["AssetTypes"])
+        self.addCleanup(form.deleteLater)
+        form.domain.setCurrentText("Electric")
+        form.network_class.setCurrentText("Device")
+        self.assertIn("lifecyclestatus", {form.field_name.itemText(i) for i in range(form.field_name.count())})
+
+    def test_template_form_preserves_a_stale_asset_group_code_on_edit(self):
+        from qun_under_test.config.templates import FeatureTemplate
+        from qun_under_test.ui.templates_dialog import _TemplateForm
+        template = FeatureTemplate(1, "Stale", "Electric_Device", 999, 999, {})
+        form = _TemplateForm(self.win, ["Electric_Device", "Electric_Line"],
+                            self.layers["AssetGroups"], self.layers["AssetTypes"], template)
+        self.addCleanup(form.deleteLater)
+        self.assertEqual(form.asset_group.currentData(), 999)
+        self.assertEqual(form.asset_type.currentData(), 999)
+        values = form.values()
+        self.assertEqual(values["asset_group_code"], 999)
+        self.assertEqual(values["asset_type_code"], 999)
+
+    def test_template_form_group_combo_cascades_from_table_name(self):
+        from qun_under_test.ui.templates_dialog import _TemplateForm
+        form = _TemplateForm(self.win, ["Electric_Device", "Electric_Line"],
+                            self.layers["AssetGroups"], self.layers["AssetTypes"])
+        self.addCleanup(form.deleteLater)
+        form.table_name.setCurrentText("Electric_Device")
+        self.assertEqual({form.asset_group.itemText(i) for i in range(form.asset_group.count())},
+                         {"Transformer", "Switch", "Breaker"})
+        values = form.values()
+        self.assertIsInstance(values["asset_group_code"], int)
+        self.assertIsInstance(values["asset_type_code"], int)
 
     def test_topology_dialog_lists_issues_and_clears_dirty_areas_on_validate(self):
         from qun_under_test.core.topology import DirtyAreaTracker

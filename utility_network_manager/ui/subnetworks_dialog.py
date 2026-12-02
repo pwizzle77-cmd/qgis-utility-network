@@ -14,6 +14,7 @@ from qgis.PyQt.QtWidgets import (
 
 from .. import util
 from ..core import session, subnetworks as S
+from . import classification_picker as CP
 from .associations_panel import _PickFeatureTool
 
 TIER_ROLE = Qt.ItemDataRole.UserRole
@@ -135,7 +136,9 @@ class SubnetworksDialog(QDialog):
         self._refresh_subnetwork_list()
 
     def _add_tier(self):
-        domain, ok = QInputDialog.getText(self, util.tr("Add Tier"), util.tr("Domain network:"))
+        domains = CP.domain_names(self.layers_by_table)
+        domain, ok = QInputDialog.getItem(
+            self, util.tr("Add Tier"), util.tr("Domain network:"), domains, editable=True)
         if not ok or not domain.strip():
             return
         name, ok = QInputDialog.getText(self, util.tr("Add Tier"), util.tr("Tier name:"))

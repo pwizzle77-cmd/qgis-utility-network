@@ -4,13 +4,14 @@ ArcGIS Utility Network concepts for QGIS - domain networks, asset groups/types,
 associations, topology, rules and tracing - over a schema in GeoPackage, PostGIS
 or SQL Server.
 
-This is a large build, done in phases. Current status: **Phase 10, the
-Processing Toolbox, on top of Phase 1's schema, Phase 2's Associations
+This is a large build, done in phases. Current status: **Phase 11, live
+classification pickers across the Rules Manager, Feature Templates and
+Find Subnetworks, on top of Phase 1's schema, Phase 2's Associations
 Framework / Network Topology Engine, Phase 3's Terminals, Phase 4's Rules
 Engine, Phase 5's Tiers, Subnetworks & Controllers, Phase 6's Advanced
 Tracing Framework, Phase 7's Feature Templates, Phase 8's Visualization
-(classification symbology and an associations overlay), and Phase 9's
-Classification Manager.**
+(classification symbology and an associations overlay), Phase 9's
+Classification Manager, and Phase 10's Processing Toolbox.**
 
 ## What works now
 
@@ -67,10 +68,13 @@ Classification Manager.**
   terminal on that side the connection actually uses, and saves the choice
   on the association (`from_terminal`/`to_terminal`); a feature with no
   terminal configuration is skipped, exactly as before this phase.
-- **Rules Manager** (Plugins menu), two tabs:
+- **Rules Manager** (Plugins menu), two tabs. Domain/class/asset group/
+  asset type on both forms are picked from the live classification
+  (cascading combo boxes fed from the AssetGroups/AssetTypes tables, see
+  Phase 11 below), not typed by hand:
   - **Network Rules**: which (domain, class, asset group, asset type) may
     connect, contain, or attach to which other one - either end can leave
-    the group/type blank to mean "any". With no enabled rule of a given
+    the group/type as "(any)". With no enabled rule of a given
     type defined at all, nothing of that type is restricted (so adding your
     first containment rule doesn't suddenly require one for every existing
     connectivity association too). Adding a connectivity association in the
@@ -80,8 +84,9 @@ Classification Manager.**
     warning - unlike an unfinished edit, it's already wrong.
   - **Attribute Rules**: a field must satisfy a QGIS expression
     (**constraint**) or gets recomputed from one (**calculation**), scoped
-    to a domain/class and optionally one asset group/type. These aren't a
-    separate engine this plugin runs itself - a constraint becomes a real
+    to a domain/class and optionally one asset group/type (the field
+    itself is also picked, from the chosen class's real fields). These
+    aren't a separate engine this plugin runs itself - a constraint becomes a real
     field constraint expression on the layer (QGIS's own form validation
     blocks a bad save); a calculation becomes a real default-value
     expression with "apply on update" (QGIS recomputes it on every edit).
@@ -91,8 +96,9 @@ Classification Manager.**
   - Enable/disable either kind without deleting it; **Export…**/**Import…**
     the whole rule set as JSON.
 - **Find Subnetworks** (Plugins menu): define a **Tier** per domain network
-  (e.g. **Transmission**/**Distribution**, with a rank - higher is further
-  upstream), then a **Subnetwork** within it, rooted at one or more
+  (picked from the live classification, same as Rules - see Phase 11
+  below; e.g. **Transmission**/**Distribution**, with a rank - higher is
+  further upstream), then a **Subnetwork** within it, rooted at one or more
   **controller** features (click **Add Controller** then click the map).
   **Update** traces everything connected to the controllers - coincident or
   explicit, the same engine Validate Topology uses - and writes the result's
@@ -115,8 +121,9 @@ Classification Manager.**
   computes count/sum/min/max/average on one field of one table, over the
   last trace's result.
 - **Feature Templates** (Plugins menu): save a named template - a network
-  class, an asset group/type, and default attribute values (e.g.
-  `lifecyclestatus=In Service, enabled=true`) - then either **New Feature**
+  class, an asset group/type (picked from the live classification,
+  cascading from the class you choose), and default attribute values
+  (e.g. `lifecyclestatus=In Service, enabled=true`) - then either **New Feature**
   (click the map to place a brand-new point feature from it, with its
   classification and defaults already set) or **Apply To Selected
   Feature** (click to pick an existing feature of that same network
@@ -170,20 +177,29 @@ Classification Manager.**
     list in a dialog - view it, style it, filter it, or feed it into
     another algorithm. Doesn't check Network/Attribute Rules (that needs
     the classification tables and rule set too); use the dialog for that.
+- **Live classification pickers**: the Rules Manager's two forms, Feature
+  Templates' form, and Find Subnetworks' Add Tier all pick domain/class/
+  asset group/asset type from the live classification (``ui/
+  classification_picker.py``'s cascading combo boxes, fed from the
+  AssetGroups/AssetTypes tables) instead of hand-typed text - a typo can
+  no longer make a rule silently match nothing. Attribute Rules also pick
+  the field itself from the chosen class's real fields. Editing a rule or
+  template whose saved group/type/field has since been renamed or removed
+  in the Classification Manager keeps that exact value (shown as e.g.
+  "(unknown group 7)" for a Feature Template's now-meaningless code)
+  instead of silently swapping it for whatever the picker would otherwise
+  default to - the whole point of this phase is to stop typos from being
+  silently accepted, not to silently destroy a value nobody touched.
 
 ## Known limitations of this phase
 
-- Network and Attribute Rules are typed by hand (domain/class/asset group/
-  type as plain text in the Rules Manager's Add/Edit forms) - there's no
-  live picker fed from the actual classification yet, so a typo just means
-  the rule silently never matches anything. Tiers' domain network and a
-  Feature Template's asset group/type code are typed by hand the same way
-  - get the codes from the AssetTypes table, which already shows them.
-- A Feature Template's default attributes are one `field=value` list typed
-  by hand, with no live field picker and no type checking beyond coercing
-  the typed text to whatever QGIS type the field already is (int/double/
-  bool/text) - a field name that doesn't exist on the layer is silently
-  ignored rather than flagged as a typo.
+- A Feature Template's default attributes are still one `field=value` list
+  typed by hand, with no live field picker and no type checking beyond
+  coercing the typed text to whatever QGIS type the field already is
+  (int/double/bool/text) - a field name that doesn't exist on the layer is
+  silently ignored rather than flagged as a typo. Unlike asset group/type,
+  a template's defaults aren't single-valued from one list, so this would
+  need its own multi-row editor, not just another combo box.
 - **New Feature** only places a point feature; a line or polygon template
   is for **Apply To Selected Feature** only, onto one you drew with QGIS's
   own editing tools first - there's no "digitize a line from a template"

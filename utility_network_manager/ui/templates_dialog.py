@@ -17,6 +17,8 @@ from .. import util
 from ..config.templates import TemplateSet
 from ..core import session
 from ..core import templates as T
+from ..core.terminals import domain_and_class_of_table
+from . import classification_picker as CP
 from .associations_panel import _PickFeatureTool
 
 TEMPLATE_ROLE = Qt.ItemDataRole.UserRole
@@ -55,8 +57,14 @@ class _ClickPointTool(QgsMapTool):
 
 
 class _TemplateForm(QDialog):
-    def __init__(self, parent, table_names, template=None):
+    """Asset group/type are picked from the live classification (``ui/
+    classification_picker.py``), cascading from whichever table is chosen,
+    rather than typed in as bare codes."""
+
+    def __init__(self, parent, table_names, group_table, type_table, template=None):
         super().__init__(parent)
+        self.group_table = group_table
+        self.type_table = type_table
         self.setWindowTitle(util.tr("Feature Template"))
         form = QFormLayout(self)
         self.name = QLineEdit()
@@ -64,19 +72,24 @@ class _TemplateForm(QDialog):
         self.table_name = QComboBox()
         self.table_name.addItems(sorted(table_names))
         form.addRow(util.tr("Network class (table)"), self.table_name)
-        self.asset_group_code = QLineEdit()
-        form.addRow(util.tr("Asset group code"), self.asset_group_code)
-        self.asset_type_code = QLineEdit()
-        form.addRow(util.tr("Asset type code"), self.asset_type_code)
+        self.asset_group = QComboBox()
+        form.addRow(util.tr("Asset group"), self.asset_group)
+        self.asset_type = QComboBox()
+        form.addRow(util.tr("Asset type"), self.asset_type)
         self.defaults = QLineEdit()
         self.defaults.setToolTip(util.tr("field=value, field2=value2, ..."))
         self.defaults.setPlaceholderText("lifecyclestatus=In Service, enabled=true")
         form.addRow(util.tr("Default attributes"), self.defaults)
+
+        self.table_name.currentTextChanged.connect(self._refresh_group)
+        self.asset_group.currentTextChanged.connect(self._refresh_type)
+        self._refresh_group()
+
         if template is not None:
             self.name.setText(template.name)
             self.table_name.setCurrentText(template.table_name)
-            self.asset_group_code.setText(str(template.asset_group_code))
-            self.asset_type_code.setText(str(template.asset_type_code))
+            self._refresh_group(current_code=template.asset_group_code)
+            self._refresh_type(current_code=template.asset_type_code)
             self.defaults.setText(_format_defaults(template.defaults))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                                    | QDialogButtonBox.StandardButton.Cancel)
@@ -84,11 +97,47 @@ class _TemplateForm(QDialog):
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
 
+    def _domain_class(self):
+        return domain_and_class_of_table(self.table_name.currentText())
+
+    def _refresh_group(self, _text=None, current_code=None):
+        parsed = self._domain_class()
+        if parsed is None:
+            self.asset_group.clear()
+            self._refresh_type()
+            return
+        domain, class_name = parsed
+        current_name = next((name for name, code in CP.group_rows(self.group_table, domain, class_name)
+                            if code == current_code), None)
+        CP.populate_group_combo(self.asset_group, self.group_table, domain, class_name, current=current_name)
+        if current_code is not None and current_name is None:
+            # current_code isn't a name match for any real group (removed in
+            # the Classification Manager since this template was saved, or
+            # never valid) - keep the exact code rather than silently
+            # falling back to the first real group when nothing was touched.
+            self.asset_group.addItem(util.tr("(unknown group {})").format(current_code), current_code)
+            self.asset_group.setCurrentIndex(self.asset_group.count() - 1)
+        self._refresh_type()
+
+    def _refresh_type(self, _text=None, current_code=None):
+        parsed = self._domain_class()
+        if parsed is None:
+            self.asset_type.clear()
+            return
+        domain, class_name = parsed
+        group_code = self.asset_group.currentData()
+        current_name = next((name for name, code in CP.type_rows(self.type_table, domain, class_name, group_code)
+                            if code == current_code), None)
+        CP.populate_type_combo(self.asset_type, self.type_table, domain, class_name, group_code,
+                               current=current_name)
+        if current_code is not None and current_name is None:
+            self.asset_type.addItem(util.tr("(unknown type {})").format(current_code), current_code)
+            self.asset_type.setCurrentIndex(self.asset_type.count() - 1)
+
     def values(self):
         return dict(
             name=self.name.text().strip(), table_name=self.table_name.currentText(),
-            asset_group_code=int(self.asset_group_code.text().strip()),
-            asset_type_code=int(self.asset_type_code.text().strip()),
+            asset_group_code=self.asset_group.currentData(), asset_type_code=self.asset_type.currentData(),
             defaults=_parse_defaults(self.defaults.text()))
 
 
@@ -168,7 +217,8 @@ class TemplatesDialog(QDialog):
 
     # -------------------------------------------------------------- CRUD
     def _add_template(self):
-        form = _TemplateForm(self, self.spatial_layers)
+        form = _TemplateForm(self, self.spatial_layers,
+                            self.layers_by_table["AssetGroups"], self.layers_by_table["AssetTypes"])
         if form.exec() != QDialog.DialogCode.Accepted:
             return
         try:
@@ -183,7 +233,8 @@ class TemplatesDialog(QDialog):
         template = self._selected_template()
         if template is None:
             return
-        form = _TemplateForm(self, self.spatial_layers, template)
+        form = _TemplateForm(self, self.spatial_layers,
+                            self.layers_by_table["AssetGroups"], self.layers_by_table["AssetTypes"], template)
         if form.exec() != QDialog.DialogCode.Accepted:
             return
         for key, value in form.values().items():
