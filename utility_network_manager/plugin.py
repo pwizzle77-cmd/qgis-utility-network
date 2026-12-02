@@ -17,6 +17,7 @@ class UtilityNetworkPlugin:
     def __init__(self, iface):
         self.iface = iface
         self.actions = []
+        self.toolbar = None
         self.associations_panel_widget = None
         self.dirty_tracker = None
         self.associations_overlay = None
@@ -24,6 +25,12 @@ class UtilityNetworkPlugin:
 
     def initGui(self):  # noqa: N802 (QGIS API name)
         icon = QIcon(str(PLUGIN_DIR / "resources" / "icons" / "icon.svg"))
+        # A toolbar of our own, not the generic shared one addToolBarIcon()
+        # would use - a stable objectName is what lets a ribbon-customizer
+        # (e.g. Keystone's "Customize Ribbon") list and assign it by name,
+        # the same way it already does for every other plugin's own toolbar.
+        self.toolbar = self.iface.addToolBar(util.tr("Utility Network Manager"))
+        self.toolbar.setObjectName("UtilityNetworkManagerToolBar")
         self.new_network_action = self._add_action(
             icon, util.tr("Create New Utility Network…"), self.create_new_network)
         self.associations_action = self._add_action(
@@ -59,7 +66,9 @@ class UtilityNetworkPlugin:
     def unload(self):
         for action in self.actions:
             self.iface.removePluginMenu(MENU_NAME, action)
-            self.iface.removeToolBarIcon(action)
+        if self.toolbar is not None:
+            self.iface.mainWindow().removeToolBar(self.toolbar)
+            self.toolbar = None
         if self.dirty_tracker is not None:
             self.dirty_tracker.stop()
             self.dirty_tracker = None
@@ -85,7 +94,7 @@ class UtilityNetworkPlugin:
         action = QAction(icon, text, self.iface.mainWindow())
         action.triggered.connect(slot)
         self.iface.addPluginToMenu(MENU_NAME, action)
-        self.iface.addToolBarIcon(action)
+        self.toolbar.addAction(action)
         self.actions.append(action)
         return action
 

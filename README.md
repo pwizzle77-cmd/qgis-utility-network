@@ -5,8 +5,8 @@ associations, topology, rules and tracing - over a schema in GeoPackage, PostGIS
 or SQL Server.
 
 This is a large build, done in phases. Current status: **Phase 16, Run A
-Trace in the Processing Toolbox and every action on the toolbar too, on
-top of Phase 1's schema, Phase 2's Associations Framework / Network
+Trace in the Processing Toolbox and the plugin's own named toolbar
+(0.16.1), on top of Phase 1's schema, Phase 2's Associations Framework / Network
 Topology Engine, Phase 3's Terminals, Phase 4's Rules Engine, Phase 5's
 Tiers, Subnetworks & Controllers, Phase 6's Advanced Tracing Framework,
 Phase 7's Feature Templates, Phase 8's Visualization (classification
@@ -21,7 +21,13 @@ Classification Manager usage check.**
 
 Every action below lives on the Plugins > Utility Network Manager menu
 and, as of Phase 16, as its own toolbar button too (same icon for all of
-them for now - hover for the tooltip to tell them apart).
+them for now - hover for the tooltip to tell them apart). The toolbar is
+the plugin's own ("Utility Network Manager", object name
+`UtilityNetworkManagerToolBar`), not QGIS's generic shared Plugins
+toolbar - a ribbon-style UI that lets you assign named toolbars to custom
+tabs (checked against one built from a "Customize Ribbon" feature) sees
+and can assign it by that name, the same way it already does for any
+other plugin with its own toolbar.
 
 - **Create New Utility Network** (Plugins > Utility Network Manager): pick a
   GeoPackage file, or a PostGIS/SQL Server connection, and which domain
@@ -260,7 +266,21 @@ them for now - hover for the tooltip to tell them apart).
   action, cleaning up a toolbar icon `initGui()` had never actually
   created, so every action was silently missing from the toolbar since
   the plugin's first release. `_add_action()` now calls the matching
-  `iface.addToolBarIcon()` too.
+  `iface.addToolBarIcon()` too - superseded a patch-release later (see
+  0.16.1 below) by giving the plugin its own toolbar outright, rather
+  than adding to QGIS's generic shared one.
+- **The plugin's own toolbar (0.16.1)**: `initGui()` now calls
+  `iface.addToolBar()` to create a toolbar named "Utility Network
+  Manager" (object name `UtilityNetworkManagerToolBar`) and adds every
+  action to that, instead of the generic shared "Plugins Toolbar"
+  `addToolBarIcon()` would use. Found live: a ribbon-style UI's
+  "Customize Ribbon" feature lists toolbars by their own name so they can
+  be assigned to a custom tab, and the shared generic toolbar only ever
+  listed as itself - "Plugins Toolbar" - with every plugin using it
+  lumped together and no way to single this one out. Every other plugin
+  with its own dedicated toolbar (there, not written by this build)
+  already showed up by name; this plugin didn't, because it didn't have
+  one of its own yet.
 
 ## Known limitations of this phase
 

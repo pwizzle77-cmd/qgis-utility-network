@@ -67,11 +67,8 @@ class FakeIface:
     def removePluginMenu(self, *_a, **_k):
         pass
 
-    def addToolBarIcon(self, *_a, **_k):
-        pass
-
-    def removeToolBarIcon(self, *_a, **_k):
-        pass
+    def addToolBar(self, name):
+        return self._win.addToolBar(name)
 
 
 class UiTests(unittest.TestCase):
@@ -740,20 +737,21 @@ class UiTests(unittest.TestCase):
             plugin.refresh_classification_widgets()
             info.assert_called_once()
 
-    def test_plugin_puts_every_action_on_the_toolbar_too_not_just_the_menu(self):
-        """unload() already called iface.removeToolBarIcon() for every
-        action; initGui() hadn't been calling the matching addToolBarIcon()
-        at all, so every action was already silently missing from the
-        toolbar - this is that bug, fixed."""
-        from unittest.mock import patch
+    def test_plugin_has_its_own_named_toolbar_with_every_action_on_it(self):
+        """A dedicated toolbar, not the generic shared one addToolBarIcon()
+        would use: a stable objectName is what lets a ribbon-customizer
+        (e.g. Keystone's "Customize Ribbon") list and assign it by name,
+        the same way it already does for every other plugin's own toolbar -
+        the generic shared "Plugins Toolbar" only ever listed as itself,
+        with no way to single out this plugin's actions from any other's."""
         plugin = UtilityNetworkPlugin(self.iface)
-        with patch.object(self.iface, "addToolBarIcon", wraps=self.iface.addToolBarIcon) as add, \
-             patch.object(self.iface, "removeToolBarIcon", wraps=self.iface.removeToolBarIcon) as remove:
-            plugin.initGui()
-            self.assertEqual(add.call_count, len(plugin.actions))
-            self.assertGreater(len(plugin.actions), 0)
-            plugin.unload()
-            self.assertEqual(remove.call_count, len(plugin.actions))
+        plugin.initGui()
+        self.assertEqual(plugin.toolbar.objectName(), "UtilityNetworkManagerToolBar")
+        self.assertGreater(len(plugin.actions), 0)
+        self.assertEqual(list(plugin.toolbar.actions()), plugin.actions)
+        self.assertIn(plugin.toolbar, self.win.findChildren(type(plugin.toolbar)))
+        plugin.unload()
+        self.assertIsNone(plugin.toolbar)
 
 
 if __name__ == "__main__":
