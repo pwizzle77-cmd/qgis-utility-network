@@ -47,11 +47,14 @@ class UtilityNetworkPlugin:
         self.show_associations_action = self._add_action(
             icon, util.tr("Show Associations"), self.toggle_associations_overlay)
         self.show_associations_action.setCheckable(True)
+        self.refresh_widgets_action = self._add_action(
+            icon, util.tr("Reapply Classification Dropdowns"), self.refresh_classification_widgets)
 
-        from qgis.core import QgsApplication
+        from qgis.core import QgsApplication, QgsProject
         from .processing.provider import UtilityNetworkProcessingProvider
         self.processing_provider = UtilityNetworkProcessingProvider()
         QgsApplication.processingRegistry().addProvider(self.processing_provider)
+        QgsProject.instance().readProject.connect(self._on_project_read)
 
     def unload(self):
         for action in self.actions:
@@ -67,6 +70,11 @@ class UtilityNetworkPlugin:
             from qgis.core import QgsApplication
             QgsApplication.processingRegistry().removeProvider(self.processing_provider)
             self.processing_provider = None
+        from qgis.core import QgsProject
+        try:
+            QgsProject.instance().readProject.disconnect(self._on_project_read)
+        except (TypeError, RuntimeError):
+            pass
         if self.associations_panel_widget is not None:
             self.associations_panel_widget.stop()
             self.iface.mainWindow().removeDockWidget(self.associations_panel_widget)
@@ -101,6 +109,19 @@ class UtilityNetworkPlugin:
         if self.dirty_tracker is None:
             self.dirty_tracker = DirtyAreaTracker(spatial_layers(layers_by_table))
         return self.dirty_tracker
+
+    def _on_project_read(self, *_args):
+        """Re-wires every loaded utility network's classification dropdowns
+        against the layer objects this project just loaded - their widget
+        setup isn't saved with the GeoPackage, only with a project, so a
+        GeoPackage opened fresh in an unrelated project needs it redone
+        against its own newly-loaded layers (see ``schema.configure_all_widgets``)."""
+        from qgis.core import QgsProject
+        from .core.schema import configure_all_widgets
+        from .core.session import discover_network_layers
+        layers = discover_network_layers(QgsProject.instance())
+        if layers:
+            configure_all_widgets(layers)
 
     def _load_rule_set(self, layers_by_table):
         if "NetworkRules" not in layers_by_table or "AttributeRules" not in layers_by_table:
@@ -177,6 +198,16 @@ class UtilityNetworkPlugin:
         dialog = TemplatesDialog(self.iface, layers)
         dialog.exec()
         dialog.stop()
+
+    def refresh_classification_widgets(self):
+        layers = self._active_network_layers()
+        if layers is None:
+            return
+        from .core.schema import configure_all_widgets
+        configure_all_widgets(layers)
+        QMessageBox.information(
+            self.iface.mainWindow(), util.tr("Utility Network Manager"),
+            util.tr("Reapplied the classification dropdowns on every network layer in this project."))
 
     def edit_classification(self):
         layers = self._active_network_layers()

@@ -4,14 +4,14 @@ ArcGIS Utility Network concepts for QGIS - domain networks, asset groups/types,
 associations, topology, rules and tracing - over a schema in GeoPackage, PostGIS
 or SQL Server.
 
-This is a large build, done in phases. Current status: **Phase 11, live
-classification pickers across the Rules Manager, Feature Templates and
-Find Subnetworks, on top of Phase 1's schema, Phase 2's Associations
-Framework / Network Topology Engine, Phase 3's Terminals, Phase 4's Rules
-Engine, Phase 5's Tiers, Subnetworks & Controllers, Phase 6's Advanced
-Tracing Framework, Phase 7's Feature Templates, Phase 8's Visualization
-(classification symbology and an associations overlay), Phase 9's
-Classification Manager, and Phase 10's Processing Toolbox.**
+This is a large build, done in phases. Current status: **Phase 12,
+reapplying classification dropdowns on reopen, on top of Phase 1's
+schema, Phase 2's Associations Framework / Network Topology Engine,
+Phase 3's Terminals, Phase 4's Rules Engine, Phase 5's Tiers, Subnetworks
+& Controllers, Phase 6's Advanced Tracing Framework, Phase 7's Feature
+Templates, Phase 8's Visualization (classification symbology and an
+associations overlay), Phase 9's Classification Manager, Phase 10's
+Processing Toolbox, and Phase 11's live classification pickers.**
 
 ## What works now
 
@@ -190,9 +190,28 @@ Classification Manager, and Phase 10's Processing Toolbox.**
   instead of silently swapping it for whatever the picker would otherwise
   default to - the whole point of this phase is to stop typos from being
   silently accepted, not to silently destroy a value nobody touched.
+- **Reapply classification dropdowns on reopen**: fixes a real bug found
+  while deepening this - a `ValueRelation` dropdown (every layer's
+  assetgroup/assettype, AssetTypes' own terminal_config_id) points at its
+  target lookup table by that *layer object*'s own QGIS-assigned id, not
+  by its GeoPackage table name, and that wiring is saved with a project,
+  not with the GeoPackage itself. Open the same GeoPackage fresh in a
+  new, unrelated project (without the saved `.qgz`/`.qgs`) and every
+  feature's classification field silently reverted to plain integer
+  entry. Now re-applied automatically whenever a project finishes
+  loading (`schema.configure_all_widgets()`, hooked to `QgsProject`'s own
+  `readProject` signal), plus a **Reapply Classification Dropdowns**
+  action (Plugins menu) for when layers are added to a project without a
+  full reload - e.g. dragged in from the Browser panel one at a time.
 
 ## Known limitations of this phase
 
+- The automatic re-wiring only fires on `QgsProject`'s `readProject`
+  signal (opening a project) - adding a utility network's layers to an
+  already-open project one at a time with no project load at all (e.g.
+  from the Python console, or a script, rather than the Browser panel or
+  reopening a project) still needs the manual **Reapply Classification
+  Dropdowns** action afterward.
 - A Feature Template's default attributes are still one `field=value` list
   typed by hand, with no live field picker and no type checking beyond
   coercing the typed text to whatever QGIS type the field already is
@@ -240,11 +259,6 @@ Classification Manager, and Phase 10's Processing Toolbox.**
   this for barriers specifically required.
 - A trace, and its function summary, are read-only and one-off - neither
   is saved, unlike a Subnetwork.
-- The cascading dropdown widget setup is applied to the in-memory layer
-  objects when the network is created and added to the current project; it's
-  stored with your project (`.qgz`/`.qgs`) once you save it, but isn't yet
-  re-applied automatically if you open the same GeoPackage fresh in a new,
-  unrelated project.
 - PostGIS and SQL Server are implemented with the same code path as
   GeoPackage (`QgsVectorLayerExporter`, provider keys `postgres`/`mssql`),
   but only GeoPackage has been exercised against a real database so far -

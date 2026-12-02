@@ -14,7 +14,7 @@ spec.loader.exec_module(package)
 
 from qgis.core import (
     QgsApplication, QgsCoordinateReferenceSystem, QgsFeature, QgsFeatureRequest, QgsGeometry,
-    QgsPointXY, QgsProject, QgsRectangle,
+    QgsPointXY, QgsProject, QgsRectangle, QgsVectorLayer,
 )
 from qgis.gui import QgsMapCanvas
 from qgis.PyQt.QtWidgets import QDialog, QMainWindow
@@ -600,6 +600,38 @@ class UiTests(unittest.TestCase):
         plugin.unload()
         self.assertIsNone(plugin.associations_panel_widget)
         self.assertIsNone(plugin.dirty_tracker)
+
+    def test_plugin_rewires_classification_widgets_on_project_read_and_manual_refresh(self):
+        from unittest.mock import patch
+        project = QgsProject.instance()
+        for layer in self.layers.values():
+            project.addMapLayer(layer, False)
+
+        # Simulate reopening without the saved project: a fresh layer
+        # object for the same GeoPackage table, with a new QGIS layer id.
+        path = self.layers["Electric_Device"].dataProvider().dataSourceUri().split("|")[0]
+        fresh_device = QgsVectorLayer(f"{path}|layername=Electric_Device", "Electric_Device", "ogr")
+        old_device_id = self.layers["Electric_Device"].id()
+        layer_ids = [lyr.id() for lyr in self.layers.values() if lyr.id() != old_device_id]
+        layer_ids.append(fresh_device.id())
+        self.addCleanup(lambda: [project.removeMapLayer(lid) for lid in layer_ids])
+
+        project.removeMapLayer(old_device_id)
+        project.addMapLayer(fresh_device, False)
+        before = fresh_device.editorWidgetSetup(fresh_device.fields().indexFromName("assetgroup"))
+        self.assertNotEqual(before.type(), "ValueRelation")
+
+        plugin = UtilityNetworkPlugin(self.iface)
+        plugin.initGui()
+        self.addCleanup(plugin.unload)
+
+        plugin._on_project_read()
+        after = fresh_device.editorWidgetSetup(fresh_device.fields().indexFromName("assetgroup"))
+        self.assertEqual(after.type(), "ValueRelation")
+
+        with patch("qun_under_test.plugin.QMessageBox.information") as info:
+            plugin.refresh_classification_widgets()
+            info.assert_called_once()
 
 
 if __name__ == "__main__":

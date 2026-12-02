@@ -223,6 +223,35 @@ def configure_terminal_config_widget(type_table, terminal_config_table):
     type_table.setEditorWidgetSetup(type_table.fields().indexFromName("terminal_config_id"), setup)
 
 
+def configure_all_widgets(layers_by_table: dict):
+    """Re-wires every spatial layer's assetgroup/assettype cascading
+    dropdowns, and AssetTypes' terminal_config_id dropdown, against
+    whichever AssetGroups/AssetTypes/TerminalConfigurations layer objects
+    are in ``layers_by_table`` right now.
+
+    A ``QgsEditorWidgetSetup`` of kind "ValueRelation" points at its
+    target layer by that layer *object*'s own id, assigned when QGIS loads
+    it - not by its GeoPackage table name. ``create_utility_network()``
+    calls this once, for the layers it just created, but that wiring isn't
+    saved with the GeoPackage, only with a project: open the same
+    GeoPackage fresh in a new, unrelated project and every feature's
+    assetgroup/assettype reverts to plain integer entry until this runs
+    again against the newly-loaded layer objects."""
+    from .terminals import domain_and_class_of_table
+
+    group_table = layers_by_table.get(ASSET_GROUP_TABLE)
+    type_table = layers_by_table.get(ASSET_TYPE_TABLE)
+    if group_table is None or type_table is None:
+        return
+    for table_name, layer in layers_by_table.items():
+        parsed = domain_and_class_of_table(table_name)
+        if parsed is not None:
+            configure_classification_widgets(layer, group_table, type_table, *parsed)
+    terminal_config_table = layers_by_table.get(TERMINAL_CONFIG_TABLE)
+    if terminal_config_table is not None:
+        configure_terminal_config_widget(type_table, terminal_config_table)
+
+
 def create_utility_network(target, classification: ClassificationSet, crs):
     """Create every table ``classification`` calls for on ``target``: the
     Asset Group / Asset Type lookup tables (filled with its rows), one
@@ -250,10 +279,7 @@ def create_utility_network(target, classification: ClassificationSet, crs):
     made(type_table)
     fill_lookup_table(type_table, TYPE_TABLE_FIELDS, classification.type_rows())
 
-    terminal_config_table = create_lookup_table(
-        target, TERMINAL_CONFIG_TABLE, TERMINAL_CONFIG_FIELDS, first)
-    made(terminal_config_table)
-    configure_terminal_config_widget(type_table, terminal_config_table)
+    made(create_lookup_table(target, TERMINAL_CONFIG_TABLE, TERMINAL_CONFIG_FIELDS, first))
 
     made(create_lookup_table(target, ASSOCIATIONS_TABLE, ASSOCIATION_FIELDS, first))
     made(create_lookup_table(target, NETWORK_RULE_TABLE, NETWORK_RULE_FIELDS, first))
@@ -266,12 +292,11 @@ def create_utility_network(target, classification: ClassificationSet, crs):
         prefix = "" if domain_name == STRUCTURE_NETWORK else f"{domain_name}_"
         for class_name, net_class in domain.classes.items():
             table_name = f"{prefix}{class_name}"
-            layer = create_layer(target, table_name, net_class.geometry_type, crs, first,
-                                 _extra_fields(class_name))
-            configure_classification_widgets(layer, group_table, type_table, domain_name, class_name)
-            made(layer)
+            made(create_layer(target, table_name, net_class.geometry_type, crs, first,
+                             _extra_fields(class_name)))
 
     for class_name, geometry_type in NONSPATIAL_CLASSES.items():
         made(create_layer(target, class_name, geometry_type, crs, first))
 
+    configure_all_widgets(layers)
     return layers

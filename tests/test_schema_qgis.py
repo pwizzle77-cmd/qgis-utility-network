@@ -12,7 +12,7 @@ package = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = package
 spec.loader.exec_module(package)
 
-from qgis.core import QgsApplication, QgsCoordinateReferenceSystem
+from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsVectorLayer
 from qun_under_test.config.classification import (
     ClassificationSet, STRUCTURE_NETWORK, starter_classification,
 )
@@ -155,6 +155,33 @@ class SchemaTests(unittest.TestCase):
         layers, _ = self._build(["Electric"])
         self.assertIn("StructureLine", layers)
         self.assertNotIn("Structure_StructureLine", layers)
+
+    def test_configure_all_widgets_rewires_freshly_loaded_layer_instances(self):
+        """The real bug this guards: a ValueRelation widget setup points at
+        its target layer by that *object's* own QGIS-assigned id, not by
+        table name - reopening the same GeoPackage fresh (without the
+        saved project) creates new layer objects with new ids, so the
+        dropdown reverts to plain text entry until this runs again."""
+        layers, _ = self._build(["Electric"])
+        path = layers["Electric_Device"].dataProvider().dataSourceUri().split("|")[0]
+
+        fresh_device = QgsVectorLayer(f"{path}|layername=Electric_Device", "Electric_Device", "ogr")
+        fresh_groups = QgsVectorLayer(f"{path}|layername=AssetGroups", "AssetGroups", "ogr")
+        fresh_types = QgsVectorLayer(f"{path}|layername=AssetTypes", "AssetTypes", "ogr")
+        self.assertNotEqual(fresh_groups.id(), layers["AssetGroups"].id())
+
+        before = fresh_device.editorWidgetSetup(fresh_device.fields().indexFromName("assetgroup"))
+        self.assertNotEqual(before.type(), "ValueRelation")  # plain text entry, exactly the bug
+
+        schema.configure_all_widgets({
+            "Electric_Device": fresh_device, "AssetGroups": fresh_groups, "AssetTypes": fresh_types})
+
+        after = fresh_device.editorWidgetSetup(fresh_device.fields().indexFromName("assetgroup"))
+        self.assertEqual(after.type(), "ValueRelation")
+        self.assertEqual(after.config()["Layer"], fresh_groups.id())  # the NEW instance, not the old one
+
+    def test_configure_all_widgets_does_nothing_without_the_lookup_tables(self):
+        schema.configure_all_widgets({"SomeLayer": None})  # does not raise
 
     def test_two_domain_networks_each_get_their_own_prefixed_layers(self):
         layers, _ = self._build(["Electric", "Gas"])
