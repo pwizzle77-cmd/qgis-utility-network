@@ -9,8 +9,9 @@ from qgis.core import QgsGeometry, QgsWkbTypes
 from qgis.gui import QgsMapTool
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel,
-    QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout,
+    QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
+    QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
+    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from .. import util
@@ -23,22 +24,81 @@ from .associations_panel import _PickFeatureTool
 
 TEMPLATE_ROLE = Qt.ItemDataRole.UserRole
 
-
-def _parse_defaults(text: str) -> dict:
-    defaults = {}
-    for part in text.split(","):
-        part = part.strip()
-        if not part:
-            continue
-        if "=" not in part:
-            raise ValueError(f"{part!r} is not field=value")
-        key, value = part.split("=", 1)
-        defaults[key.strip()] = value.strip()
-    return defaults
+# A template's own asset group/type have their own pickers already; letting
+# a default row also target them would be two sources of truth for the
+# same field.
+_EXCLUDED_DEFAULT_FIELDS = {"assetgroup", "assettype"}
 
 
-def _format_defaults(defaults: dict) -> str:
-    return ", ".join(f"{key}={value}" for key, value in defaults.items())
+class _DefaultsTable(QWidget):
+    """A field/value row editor for a template's default attribute values -
+    the field is picked from whichever table is currently chosen (see
+    :meth:`set_available_fields`), not typed in by hand."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.table = QTableWidget(0, 2)
+        self.table.setHorizontalHeaderLabels([util.tr("Field"), util.tr("Value")])
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setMaximumHeight(140)
+        layout.addWidget(self.table)
+        buttons = QHBoxLayout()
+        add_button = QPushButton(util.tr("Add Row"))
+        add_button.clicked.connect(lambda: self.add_row())
+        remove_button = QPushButton(util.tr("Remove Row"))
+        remove_button.clicked.connect(self._remove_selected_row)
+        buttons.addWidget(add_button)
+        buttons.addWidget(remove_button)
+        layout.addLayout(buttons)
+        self._field_names: list[str] = []
+
+    def set_available_fields(self, field_names):
+        """Changes what a row's Field combo offers - called whenever the
+        chosen network class changes, since its fields are different.
+        Clears every row: switching class makes the old ones meaningless."""
+        self._field_names = list(field_names)
+        self.table.setRowCount(0)
+
+    def add_row(self, field_name: str | None = None, value: str = ""):
+        row = self.table.rowCount()
+        self.table.insertRow(row)
+        combo = QComboBox()
+        combo.addItems(self._field_names)
+        if field_name is not None:
+            index = combo.findText(field_name)
+            if index < 0:
+                # A stale field from before the class changed, or one the
+                # Classification Manager/schema no longer has - keep it
+                # rather than silently dropping the saved default.
+                combo.addItem(field_name)
+                index = combo.count() - 1
+            combo.setCurrentIndex(index)
+        self.table.setCellWidget(row, 0, combo)
+        self.table.setItem(row, 1, QTableWidgetItem(str(value)))
+
+    def _remove_selected_row(self):
+        row = self.table.currentRow()
+        if row >= 0:
+            self.table.removeRow(row)
+
+    def defaults(self) -> dict:
+        result = {}
+        for row in range(self.table.rowCount()):
+            combo = self.table.cellWidget(row, 0)
+            field_name = combo.currentText() if combo is not None else ""
+            if not field_name:
+                continue
+            value_item = self.table.item(row, 1)
+            result[field_name] = value_item.text() if value_item is not None else ""
+        return result
+
+    def set_defaults(self, defaults: dict):
+        self.table.setRowCount(0)
+        for field_name, value in defaults.items():
+            self.add_row(field_name, value)
 
 
 class _ClickPointTool(QgsMapTool):
@@ -61,8 +121,9 @@ class _TemplateForm(QDialog):
     classification_picker.py``), cascading from whichever table is chosen,
     rather than typed in as bare codes."""
 
-    def __init__(self, parent, table_names, group_table, type_table, template=None):
+    def __init__(self, parent, layers_by_table, group_table, type_table, template=None):
         super().__init__(parent)
+        self.layers_by_table = layers_by_table
         self.group_table = group_table
         self.type_table = type_table
         self.setWindowTitle(util.tr("Feature Template"))
@@ -70,32 +131,38 @@ class _TemplateForm(QDialog):
         self.name = QLineEdit()
         form.addRow(util.tr("Name"), self.name)
         self.table_name = QComboBox()
-        self.table_name.addItems(sorted(table_names))
+        self.table_name.addItems(sorted(layers_by_table))
         form.addRow(util.tr("Network class (table)"), self.table_name)
         self.asset_group = QComboBox()
         form.addRow(util.tr("Asset group"), self.asset_group)
         self.asset_type = QComboBox()
         form.addRow(util.tr("Asset type"), self.asset_type)
-        self.defaults = QLineEdit()
-        self.defaults.setToolTip(util.tr("field=value, field2=value2, ..."))
-        self.defaults.setPlaceholderText("lifecyclestatus=In Service, enabled=true")
-        form.addRow(util.tr("Default attributes"), self.defaults)
+        self.defaults_table = _DefaultsTable()
+        form.addRow(util.tr("Default attributes"), self.defaults_table)
 
         self.table_name.currentTextChanged.connect(self._refresh_group)
+        self.table_name.currentTextChanged.connect(self._refresh_defaults_fields)
         self.asset_group.currentTextChanged.connect(self._refresh_type)
         self._refresh_group()
+        self._refresh_defaults_fields()
 
         if template is not None:
             self.name.setText(template.name)
             self.table_name.setCurrentText(template.table_name)
             self._refresh_group(current_code=template.asset_group_code)
             self._refresh_type(current_code=template.asset_type_code)
-            self.defaults.setText(_format_defaults(template.defaults))
+            self.defaults_table.set_defaults(template.defaults)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                                    | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
+
+    def _refresh_defaults_fields(self, _text=None):
+        layer = self.layers_by_table.get(self.table_name.currentText())
+        names = [] if layer is None else [
+            name for name in layer.fields().names() if name not in _EXCLUDED_DEFAULT_FIELDS]
+        self.defaults_table.set_available_fields(names)
 
     def _domain_class(self):
         return domain_and_class_of_table(self.table_name.currentText())
@@ -138,7 +205,7 @@ class _TemplateForm(QDialog):
         return dict(
             name=self.name.text().strip(), table_name=self.table_name.currentText(),
             asset_group_code=self.asset_group.currentData(), asset_type_code=self.asset_type.currentData(),
-            defaults=_parse_defaults(self.defaults.text()))
+            defaults=self.defaults_table.defaults())
 
 
 class TemplatesDialog(QDialog):

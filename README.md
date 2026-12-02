@@ -4,15 +4,16 @@ ArcGIS Utility Network concepts for QGIS - domain networks, asset groups/types,
 associations, topology, rules and tracing - over a schema in GeoPackage, PostGIS
 or SQL Server.
 
-This is a large build, done in phases. Current status: **Phase 13,
-Subnetwork updates rebuilt on the Tracing Framework, on top of Phase 1's
-schema, Phase 2's Associations Framework / Network Topology Engine,
-Phase 3's Terminals, Phase 4's Rules Engine, Phase 5's Tiers, Subnetworks
-& Controllers, Phase 6's Advanced Tracing Framework, Phase 7's Feature
-Templates, Phase 8's Visualization (classification symbology and an
-associations overlay), Phase 9's Classification Manager, Phase 10's
-Processing Toolbox, Phase 11's live classification pickers, and Phase
-12's automatic classification-dropdown repair on reopen.**
+This is a large build, done in phases. Current status: **Phase 14, a real
+multi-row editor for Feature Templates' default attributes, on top of
+Phase 1's schema, Phase 2's Associations Framework / Network Topology
+Engine, Phase 3's Terminals, Phase 4's Rules Engine, Phase 5's Tiers,
+Subnetworks & Controllers, Phase 6's Advanced Tracing Framework, Phase
+7's Feature Templates, Phase 8's Visualization (classification symbology
+and an associations overlay), Phase 9's Classification Manager, Phase
+10's Processing Toolbox, Phase 11's live classification pickers, Phase
+12's automatic classification-dropdown repair on reopen, and Phase 13's
+Subnetwork updates rebuilt on the Tracing Framework.**
 
 ## What works now
 
@@ -125,15 +126,17 @@ Processing Toolbox, Phase 11's live classification pickers, and Phase
   last trace's result.
 - **Feature Templates** (Plugins menu): save a named template - a network
   class, an asset group/type (picked from the live classification,
-  cascading from the class you choose), and default attribute values
-  (e.g. `lifecyclestatus=In Service, enabled=true`) - then either **New Feature**
-  (click the map to place a brand-new point feature from it, with its
-  classification and defaults already set) or **Apply To Selected
-  Feature** (click to pick an existing feature of that same network
-  class, any geometry type, and stamp the template's classification and
-  defaults onto it). Not a replacement for an Attribute Rule's calculation
-  (Phase 4): a rule keeps a field correct on every edit, forever; a
-  template is a one-off stamp applied only when you ask for it.
+  cascading from the class you choose), and default attribute values (a
+  real **Add Row**/**Remove Row** table, the field itself picked per row
+  from that class's real fields - see Phase 14 below) - then either
+  **New Feature** (click the map to place a brand-new point feature from
+  it, with its classification and defaults already set) or **Apply To
+  Selected Feature** (click to pick an existing feature of that same
+  network class, any geometry type, and stamp the template's
+  classification and defaults onto it). Not a replacement for an
+  Attribute Rule's calculation (Phase 4): a rule keeps a field correct on
+  every edit, forever; a template is a one-off stamp applied only when
+  you ask for it.
 - **Apply Classification Symbology** (Plugins menu): colors every network
   layer by a categorized renderer keyed on *both* asset group and asset
   type together (asset type codes repeat across groups - see Phase 4's
@@ -216,9 +219,24 @@ Processing Toolbox, Phase 11's live classification pickers, and Phase
   subnetwork (a new `barriers_json` column) and round-trip through JSON
   the same way controllers already did. `trace_from_controllers()` stays
   as a thin wrapper for anything that only wants a plain reachability set.
+- **Feature Templates' default attributes editor**: **Add Row**/
+  **Remove Row** replaces the old hand-typed `field=value` list, with
+  the field itself picked per row from the chosen network class's real
+  fields (not `assetgroup`/`assettype` - those already have their own
+  pickers above). Switching the template's network class clears every
+  row, since a different class's fields don't apply; editing a template
+  whose saved field has since stopped existing on that layer keeps it as
+  a fallback entry (same "don't silently destroy an untouched value"
+  rule as every other picker since Phase 11) rather than dropping it.
 
 ## Known limitations of this phase
 
+- A default row's value is still a plain text cell with no live type
+  checking - it's only coerced to the field's real type (int/double/bool/
+  text) when the template is actually applied (`core/templates.py`'s own
+  job, unchanged this phase). Two rows picking the same field aren't
+  prevented either; whichever one happens to come last silently wins,
+  the same as a Python dict built from them would.
 - A subnetwork's barrier shares the exact same coincidence-clique caveat
   documented for **Run A Trace** in Phase 6: it cuts the update's trace
   only at a point where it's the only barrier present, same mechanism,
@@ -229,13 +247,6 @@ Processing Toolbox, Phase 11's live classification pickers, and Phase
   from the Python console, or a script, rather than the Browser panel or
   reopening a project) still needs the manual **Reapply Classification
   Dropdowns** action afterward.
-- A Feature Template's default attributes are still one `field=value` list
-  typed by hand, with no live field picker and no type checking beyond
-  coercing the typed text to whatever QGIS type the field already is
-  (int/double/bool/text) - a field name that doesn't exist on the layer is
-  silently ignored rather than flagged as a typo. Unlike asset group/type,
-  a template's defaults aren't single-valued from one list, so this would
-  need its own multi-row editor, not just another combo box.
 - **New Feature** only places a point feature; a line or polygon template
   is for **Apply To Selected Feature** only, onto one you drew with QGIS's
   own editing tools first - there's no "digitize a line from a template"

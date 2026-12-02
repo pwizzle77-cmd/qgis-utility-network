@@ -581,7 +581,7 @@ class UiTests(unittest.TestCase):
         from qun_under_test.config.templates import FeatureTemplate
         from qun_under_test.ui.templates_dialog import _TemplateForm
         template = FeatureTemplate(1, "Stale", "Electric_Device", 999, 999, {})
-        form = _TemplateForm(self.win, ["Electric_Device", "Electric_Line"],
+        form = _TemplateForm(self.win, session.spatial_layers(self.layers),
                             self.layers["AssetGroups"], self.layers["AssetTypes"], template)
         self.addCleanup(form.deleteLater)
         self.assertEqual(form.asset_group.currentData(), 999)
@@ -592,7 +592,7 @@ class UiTests(unittest.TestCase):
 
     def test_template_form_group_combo_cascades_from_table_name(self):
         from qun_under_test.ui.templates_dialog import _TemplateForm
-        form = _TemplateForm(self.win, ["Electric_Device", "Electric_Line"],
+        form = _TemplateForm(self.win, session.spatial_layers(self.layers),
                             self.layers["AssetGroups"], self.layers["AssetTypes"])
         self.addCleanup(form.deleteLater)
         form.table_name.setCurrentText("Electric_Device")
@@ -601,6 +601,43 @@ class UiTests(unittest.TestCase):
         values = form.values()
         self.assertIsInstance(values["asset_group_code"], int)
         self.assertIsInstance(values["asset_type_code"], int)
+
+    def test_template_form_defaults_table_field_picker_excludes_classification_fields(self):
+        from qun_under_test.ui.templates_dialog import _TemplateForm
+        form = _TemplateForm(self.win, session.spatial_layers(self.layers),
+                            self.layers["AssetGroups"], self.layers["AssetTypes"])
+        self.addCleanup(form.deleteLater)
+        form.table_name.setCurrentText("Electric_Device")
+        fields = form.defaults_table._field_names
+        self.assertNotIn("assetgroup", fields)
+        self.assertNotIn("assettype", fields)
+        self.assertIn("lifecyclestatus", fields)
+
+        form.defaults_table.add_row("lifecyclestatus", "In Service")
+        form.defaults_table.add_row("enabled", "true")
+        self.assertEqual(form.values()["defaults"], {"lifecyclestatus": "In Service", "enabled": "true"})
+
+    def test_template_form_defaults_table_preserves_a_stale_field_on_edit(self):
+        from qun_under_test.config.templates import FeatureTemplate
+        from qun_under_test.ui.templates_dialog import _TemplateForm
+        template = FeatureTemplate(1, "Stale Defaults", "Electric_Device", 1, 1,
+                                   {"lifecyclestatus": "Spare", "no_such_field": "whatever"})
+        form = _TemplateForm(self.win, session.spatial_layers(self.layers),
+                            self.layers["AssetGroups"], self.layers["AssetTypes"], template)
+        self.addCleanup(form.deleteLater)
+        self.assertEqual(form.values()["defaults"],
+                         {"lifecyclestatus": "Spare", "no_such_field": "whatever"})
+
+    def test_template_form_switching_table_name_clears_default_rows(self):
+        from qun_under_test.config.templates import FeatureTemplate
+        from qun_under_test.ui.templates_dialog import _TemplateForm
+        template = FeatureTemplate(1, "T", "Electric_Device", 1, 1, {"lifecyclestatus": "Spare"})
+        form = _TemplateForm(self.win, session.spatial_layers(self.layers),
+                            self.layers["AssetGroups"], self.layers["AssetTypes"], template)
+        self.addCleanup(form.deleteLater)
+        form.table_name.setCurrentText("Electric_Line")
+        self.assertEqual(form.defaults_table.table.rowCount(), 0)
+        self.assertIn("lifecyclestatus", form.defaults_table._field_names)
 
     def test_topology_dialog_lists_issues_and_clears_dirty_areas_on_validate(self):
         from qun_under_test.core.topology import DirtyAreaTracker
