@@ -4,19 +4,24 @@ ArcGIS Utility Network concepts for QGIS - domain networks, asset groups/types,
 associations, topology, rules and tracing - over a schema in GeoPackage, PostGIS
 or SQL Server.
 
-This is a large build, done in phases. Current status: **Phase 15, a
-feature-usage check before removing an asset group/type, on top of
-Phase 1's schema, Phase 2's Associations Framework / Network Topology
-Engine, Phase 3's Terminals, Phase 4's Rules Engine, Phase 5's Tiers,
-Subnetworks & Controllers, Phase 6's Advanced Tracing Framework, Phase
-7's Feature Templates, Phase 8's Visualization (classification symbology
-and an associations overlay), Phase 9's Classification Manager, Phase
-10's Processing Toolbox, Phase 11's live classification pickers, Phase
-12's automatic classification-dropdown repair on reopen, Phase 13's
-Subnetwork updates rebuilt on the Tracing Framework, and Phase 14's
-Feature Templates default-attributes editor.**
+This is a large build, done in phases. Current status: **Phase 16, Run A
+Trace in the Processing Toolbox and every action on the toolbar too, on
+top of Phase 1's schema, Phase 2's Associations Framework / Network
+Topology Engine, Phase 3's Terminals, Phase 4's Rules Engine, Phase 5's
+Tiers, Subnetworks & Controllers, Phase 6's Advanced Tracing Framework,
+Phase 7's Feature Templates, Phase 8's Visualization (classification
+symbology and an associations overlay), Phase 9's Classification
+Manager, Phase 10's Processing Toolbox, Phase 11's live classification
+pickers, Phase 12's automatic classification-dropdown repair on reopen,
+Phase 13's Subnetwork updates rebuilt on the Tracing Framework, Phase
+14's Feature Templates default-attributes editor, and Phase 15's
+Classification Manager usage check.**
 
 ## What works now
+
+Every action below lives on the Plugins > Utility Network Manager menu
+and, as of Phase 16, as its own toolbar button too (same icon for all of
+them for now - hover for the tooltip to tell them apart).
 
 - **Create New Utility Network** (Plugins > Utility Network Manager): pick a
   GeoPackage file, or a PostGIS/SQL Server connection, and which domain
@@ -189,6 +194,14 @@ Feature Templates default-attributes editor.**
     list in a dialog - view it, style it, filter it, or feed it into
     another algorithm. Doesn't check Network/Attribute Rules (that needs
     the classification tables and rule set too); use the dialog for that.
+  - **Run A Trace** - the same trace as the Run A Trace dialog (Connected,
+    Isolation, Upstream, Downstream, Shortest Path). Starting points and
+    barriers are each a layer plus a comma-separated feature ID list, not
+    a map click or a layer selection (a selection is one layer-wide
+    property, so starting points and barriers couldn't both come from the
+    same layer that way - two separate fid lists can). Outputs one point
+    feature per traced feature with its table/fid, whether it was a
+    barrier, and - Shortest Path only - its order along the path.
 - **Live classification pickers**: the Rules Manager's two forms, Feature
   Templates' form, and Find Subnetworks' Add Tier all pick domain/class/
   asset group/asset type from the live classification (``ui/
@@ -242,9 +255,22 @@ Feature Templates default-attributes editor.**
   inverse of its own `domain_and_class_of_table()` (needed to find that
   layer from a domain/class pair), de-duplicating a private copy the
   Rules Manager's Attribute Rule form already had of the same mapping.
+- **Every action on the toolbar, not just the menu**: fixes a real bug -
+  `unload()` was already calling `iface.removeToolBarIcon()` for every
+  action, cleaning up a toolbar icon `initGui()` had never actually
+  created, so every action was silently missing from the toolbar since
+  the plugin's first release. `_add_action()` now calls the matching
+  `iface.addToolBarIcon()` too.
 
 ## Known limitations of this phase
 
+- Every action's toolbar button shares the one plugin icon - fine for
+  the menu, where the text label carries it, but on the toolbar only the
+  hover tooltip tells two buttons apart. Twelve distinct icons would be
+  a real design effort, not a code change, so it's not done here.
+- Run A Trace's Starting/Barrier Feature IDs aren't checked against the
+  layer before running - a typo'd fid that doesn't exist is silently
+  included in the output with no geometry, rather than rejected up front.
 - The usage check only informs, it doesn't block - **Remove** still
   removes the group/type even when features use it, same as before;
   the prompt now just tells you the real count instead of a generic
@@ -321,17 +347,18 @@ Feature Templates default-attributes editor.**
   `configure_classification_widgets`), regardless of row order.
 - No Classification Manager support for adding, renaming or removing a
   whole domain network (see its own module's docstring for why).
-- Only two algorithms, and only the two naturally parameter-driven,
-  no-map-click operations: creating a network and checking its topology.
-  Everything else (adding an association, picking a trace's starting
-  points, assigning a controller, applying a template) is inherently
-  about clicking a specific feature on the map, so it stays a dialog, not
-  an algorithm, for now - a Processing algorithm has no way to ask the
-  user to click something.
-- No algorithm checks Network/Attribute Rules, runs a trace, updates a
-  subnetwork, or applies symbology/templates - those could become
-  algorithms too (a trace in particular is already parameter-shaped:
-  starting points, barriers, a filter expression), just not built yet.
+- Three algorithms now (creating a network, checking its topology,
+  running a trace), all naturally parameter-driven even where the dialog
+  version needs a map click - a trace's starting points/barriers just
+  needed a different way to name a feature (a fid list) than the dialog
+  uses (clicking it). Adding an association, assigning a controller, and
+  applying a template are different: naming the *two* features an
+  association joins, or exactly where a brand-new point feature goes, has
+  no parameter-only equivalent that isn't just as fiddly as clicking the
+  map, so those stay dialogs.
+- No algorithm checks Network/Attribute Rules, updates a subnetwork, or
+  applies symbology/templates - those could become algorithms too, just
+  not built yet.
 - Section 12 of the original spec (the rest of the user-experience/
   polish goals) isn't tracked as its own phase - it's been folded into
   every phase's own work throughout, rather than saved for last.

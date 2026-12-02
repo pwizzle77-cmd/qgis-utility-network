@@ -85,6 +85,7 @@ class UtilityNetworkPlugin:
         action = QAction(icon, text, self.iface.mainWindow())
         action.triggered.connect(slot)
         self.iface.addPluginToMenu(MENU_NAME, action)
+        self.iface.addToolBarIcon(action)
         self.actions.append(action)
         return action
 

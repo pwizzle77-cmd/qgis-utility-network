@@ -7,6 +7,7 @@ from qgis.core import QgsProcessingProvider
 from qgis.PyQt.QtGui import QIcon
 
 from .create_network_algorithm import CreateUtilityNetworkAlgorithm
+from .run_trace_algorithm import RunATraceAlgorithm
 from .validate_topology_algorithm import ValidateTopologyAlgorithm
 
 PLUGIN_DIR = Path(__file__).resolve().parent.parent
@@ -25,3 +26,4 @@ class UtilityNetworkProcessingProvider(QgsProcessingProvider):
     def loadAlgorithms(self):
         self.addAlgorithm(CreateUtilityNetworkAlgorithm())
         self.addAlgorithm(ValidateTopologyAlgorithm())
+        self.addAlgorithm(RunATraceAlgorithm())

@@ -67,6 +67,9 @@ class FakeIface:
     def removePluginMenu(self, *_a, **_k):
         pass
 
+    def addToolBarIcon(self, *_a, **_k):
+        pass
+
     def removeToolBarIcon(self, *_a, **_k):
         pass
 
@@ -736,6 +739,21 @@ class UiTests(unittest.TestCase):
         with patch("qun_under_test.plugin.QMessageBox.information") as info:
             plugin.refresh_classification_widgets()
             info.assert_called_once()
+
+    def test_plugin_puts_every_action_on_the_toolbar_too_not_just_the_menu(self):
+        """unload() already called iface.removeToolBarIcon() for every
+        action; initGui() hadn't been calling the matching addToolBarIcon()
+        at all, so every action was already silently missing from the
+        toolbar - this is that bug, fixed."""
+        from unittest.mock import patch
+        plugin = UtilityNetworkPlugin(self.iface)
+        with patch.object(self.iface, "addToolBarIcon", wraps=self.iface.addToolBarIcon) as add, \
+             patch.object(self.iface, "removeToolBarIcon", wraps=self.iface.removeToolBarIcon) as remove:
+            plugin.initGui()
+            self.assertEqual(add.call_count, len(plugin.actions))
+            self.assertGreater(len(plugin.actions), 0)
+            plugin.unload()
+            self.assertEqual(remove.call_count, len(plugin.actions))
 
 
 if __name__ == "__main__":
