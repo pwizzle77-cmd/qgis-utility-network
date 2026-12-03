@@ -45,6 +45,25 @@ def spatial_layers(layers_by_table: dict) -> dict:
            if name not in skip and layer.geometryType() != QgsWkbTypes.GeometryType.PolygonGeometry}
 
 
+def conducting_layers(layers_by_table: dict, domain_network: str) -> dict:
+    """Layers of one domain that carry flow: Device, Line, Junction, Assembly.
+
+    Structure and every other domain are left out, and so is SubnetLine.
+    A trace that included them would walk from an electric device into a
+    telecom line snapped to the same pole."""
+    from .terminals import domain_and_class_of_table
+    keep = {"Device", "Line", "Junction", "Assembly"}
+    found = {}
+    for name, layer in layers_by_table.items():
+        parsed = domain_and_class_of_table(name)
+        if parsed is None:
+            continue
+        domain, network_class = parsed
+        if domain == domain_network and network_class in keep:
+            found[name] = layer
+    return found
+
+
 def traceable_layers(layers_by_table: dict) -> dict:
     """``spatial_layers()`` with every ``*_SubnetLine`` layer left out too -
     it's a computed summary of a subnetwork's own trace (see

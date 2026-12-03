@@ -99,6 +99,16 @@ class VisualizationTests(unittest.TestCase):
         overlay.show()
         self.assertEqual(len(overlay._bands), 1)
 
+    def test_overlay_picks_up_an_association_added_after_it_is_shown(self):
+        a = _add_point(self.device, 0, 0)
+        b = _add_point(self.device, 100, 100)
+        overlay = AssociationsOverlay(self.canvas, session.spatial_layers(self.layers), self.assoc)
+        self.addCleanup(overlay.stop)
+        overlay.show()
+        self.assertEqual(len(overlay._bands), 0)
+        add_association(self.assoc, "connectivity", self.device, a, self.device, b)
+        self.assertEqual(len(overlay._bands), 1)
+
     def test_overlay_skips_an_association_whose_feature_no_longer_exists(self):
         a = _add_point(self.device, 0, 0)
         add_association(self.assoc, "connectivity", self.device, a, self.device,

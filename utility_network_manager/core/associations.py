@@ -109,18 +109,22 @@ def add_association(associations_layer, association_type: str,
             to_terminal, to_layer.name())
 
     from qgis.core import QgsFeature
-    feature = QgsFeature(associations_layer.fields())
-    feature.setAttribute("association_type", association_type)
-    feature.setAttribute("from_table", from_layer.name())
-    feature.setAttribute("from_fid", from_fid)
-    feature.setAttribute("to_table", to_layer.name())
-    feature.setAttribute("to_fid", to_fid)
-    feature.setAttribute("from_terminal", from_terminal)
-    feature.setAttribute("to_terminal", to_terminal)
-    ok, _added = associations_layer.dataProvider().addFeatures([feature])
-    if not ok:
-        raise AssociationError(
-            f"could not save the association: {associations_layer.dataProvider().error().message()}")
+    from .table_rows import edit_features
+
+    def _write():
+        feature = QgsFeature(associations_layer.fields())
+        feature.setAttribute("association_type", association_type)
+        feature.setAttribute("from_table", from_layer.name())
+        feature.setAttribute("from_fid", from_fid)
+        feature.setAttribute("to_table", to_layer.name())
+        feature.setAttribute("to_fid", to_fid)
+        feature.setAttribute("from_terminal", from_terminal)
+        feature.setAttribute("to_terminal", to_terminal)
+        if not associations_layer.addFeature(feature):
+            raise AssociationError(
+                f"could not save the association: {associations_layer.dataProvider().error().message()}")
+
+    edit_features(associations_layer, "Add association", _write)
 
 
 def remove_association(associations_layer, association_type: str,
@@ -129,10 +133,14 @@ def remove_association(associations_layer, association_type: str,
     feature = _find(associations_layer, association_type, from_table, from_fid, to_table, to_fid)
     if feature is None:
         raise AssociationError("that association does not exist")
-    ok = associations_layer.dataProvider().deleteFeatures([feature.id()])
-    if not ok:
-        raise AssociationError(
-            f"could not remove the association: {associations_layer.dataProvider().error().message()}")
+    from .table_rows import edit_features
+
+    def _delete():
+        if not associations_layer.deleteFeature(feature.id()):
+            raise AssociationError(
+                f"could not remove the association: {associations_layer.dataProvider().error().message()}")
+
+    edit_features(associations_layer, "Remove association", _delete)
 
 
 def associations_for(associations_layer, table_name: str, fid: int, association_type: str | None = None):

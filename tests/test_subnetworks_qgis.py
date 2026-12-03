@@ -178,6 +178,19 @@ class SubnetworkUpdateTests(unittest.TestCase):
         subnetwork = tier_set.add_subnetwork(tier.id, "Feeder 101", Controller("Electric_Device", controller))
         return tier_set, tier, subnetwork
 
+    def test_update_does_not_count_a_structure_snapped_to_the_controller(self):
+        tier_set, tier, subnetwork = self._make_feeder()
+        _add_point(self.layers["StructureJunction"], 0, 0)
+        S.update_subnetwork(subnetwork, self.traceable, self.assoc, subnet_line_layer=self.subnet_line)
+        self.assertEqual(subnetwork.feature_count, 3)
+
+    def test_delete_subnet_line_removes_the_drawn_line(self):
+        tier_set, tier, subnetwork = self._make_feeder()
+        S.update_subnetwork(subnetwork, self.traceable, self.assoc, subnet_line_layer=self.subnet_line)
+        self.assertEqual(self.subnet_line.featureCount(), 1)
+        S.delete_subnet_line(self.subnet_line, subnetwork.name)
+        self.assertEqual(self.subnet_line.featureCount(), 0)
+
     def test_update_subnetwork_computes_stats_and_writes_subnetline(self):
         tier_set, tier, subnetwork = self._make_feeder()
         S.update_subnetwork(subnetwork, self.traceable, self.assoc,

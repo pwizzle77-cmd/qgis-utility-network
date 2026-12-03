@@ -44,26 +44,32 @@ def apply_template(layer, template: FeatureTemplate, geometry=None, fid: int | N
     values.update(template.defaults)
     values = {name: _coerced(layer, name, value) for name, value in values.items()}
     fields = layer.fields()
-    provider = layer.dataProvider()
-    if fid is not None:
-        attrs = {fields.indexFromName(name): value for name, value in values.items()
-                if fields.indexFromName(name) >= 0}
-        ok = provider.changeAttributeValues({fid: attrs})
-        if not ok:
-            raise RuntimeError(f"could not apply template to feature {fid}: {provider.error().message()}")
-        return fid
-    from qgis.core import QgsFeature
-    feature = QgsFeature(fields)
-    if geometry is not None:
-        feature.setGeometry(geometry)
-    for name, value in values.items():
-        if fields.indexFromName(name) >= 0:
-            feature.setAttribute(name, value)
-    ok, added = provider.addFeatures([feature])
-    if not ok:
-        raise RuntimeError(f"could not create a feature from template {template.name!r}: "
-                          f"{provider.error().message()}")
-    return added[0].id()
+    from .table_rows import edit_features
+
+    def _apply():
+        if fid is not None:
+            for name, value in values.items():
+                index = fields.indexFromName(name)
+                if index < 0:
+                    continue
+                if not layer.changeAttributeValue(fid, index, value):
+                    raise RuntimeError(
+                        f"could not apply template to feature {fid}: "
+                        f"{layer.dataProvider().error().message()}")
+            return fid
+        from qgis.core import QgsFeature
+        feature = QgsFeature(fields)
+        if geometry is not None:
+            feature.setGeometry(geometry)
+        for name, value in values.items():
+            if fields.indexFromName(name) >= 0:
+                feature.setAttribute(name, value)
+        if not layer.addFeature(feature):
+            raise RuntimeError(f"could not create a feature from template {template.name!r}: "
+                              f"{layer.dataProvider().error().message()}")
+        return feature.id()
+
+    return edit_features(layer, "Apply template", _apply)
 
 
 # ------------------------------------------------------------- persistence

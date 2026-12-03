@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QAction, QIcon
 from qgis.PyQt.QtWidgets import QMessageBox
 
@@ -9,6 +10,10 @@ from . import util
 
 PLUGIN_DIR = Path(__file__).resolve().parent
 MENU_NAME = "&Utility Network Manager"
+
+
+def _icon(name: str) -> QIcon:
+    return QIcon(str(PLUGIN_DIR / "resources" / "icons" / f"{name}.svg"))
 
 
 class UtilityNetworkPlugin:
@@ -21,47 +26,50 @@ class UtilityNetworkPlugin:
         self.associations_panel_widget = None
         self.dirty_tracker = None
         self.associations_overlay = None
+        self.show_associations_action = None
         self.processing_provider = None
 
     def initGui(self):  # noqa: N802 (QGIS API name)
-        icon = QIcon(str(PLUGIN_DIR / "resources" / "icons" / "icon.svg"))
         # A toolbar of our own, not the generic shared one addToolBarIcon()
         # would use - a stable objectName is what lets a ribbon-customizer
         # (e.g. Keystone's "Customize Ribbon") list and assign it by name,
         # the same way it already does for every other plugin's own toolbar.
         self.toolbar = self.iface.addToolBar(util.tr("Utility Network Manager"))
         self.toolbar.setObjectName("UtilityNetworkManagerToolBar")
+        self.toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.new_network_action = self._add_action(
-            icon, util.tr("Create New Utility Network…"), self.create_new_network)
+            _icon("new_network"), util.tr("Create New Utility Network…"), self.create_new_network)
         self.associations_action = self._add_action(
-            icon, util.tr("Associations Panel"), self.show_associations_panel)
+            _icon("associations"), util.tr("Associations Panel"), self.show_associations_panel)
         self.validate_action = self._add_action(
-            icon, util.tr("Validate Topology…"), self.validate_topology)
+            _icon("validate"), util.tr("Validate Topology…"), self.validate_topology)
         self.terminal_config_action = self._add_action(
-            icon, util.tr("Terminal Configurations…"), self.edit_terminal_configurations)
+            _icon("terminals"), util.tr("Terminal Configurations…"), self.edit_terminal_configurations)
         self.rules_action = self._add_action(
-            icon, util.tr("Rules Manager…"), self.edit_rules)
+            _icon("rules"), util.tr("Rules Manager…"), self.edit_rules)
         self.subnetworks_action = self._add_action(
-            icon, util.tr("Find Subnetworks…"), self.find_subnetworks)
+            _icon("subnetworks"), util.tr("Find Subnetworks…"), self.find_subnetworks)
         self.trace_action = self._add_action(
-            icon, util.tr("Run A Trace…"), self.run_trace)
+            _icon("trace"), util.tr("Run A Trace…"), self.run_trace)
         self.templates_action = self._add_action(
-            icon, util.tr("Feature Templates…"), self.edit_templates)
+            _icon("templates"), util.tr("Feature Templates…"), self.edit_templates)
         self.classification_action = self._add_action(
-            icon, util.tr("Classification Manager…"), self.edit_classification)
+            _icon("classification"), util.tr("Classification Manager…"), self.edit_classification)
         self.symbology_action = self._add_action(
-            icon, util.tr("Apply Classification Symbology"), self.apply_symbology)
+            _icon("symbology"), util.tr("Apply Classification Symbology"), self.apply_symbology)
         self.show_associations_action = self._add_action(
-            icon, util.tr("Show Associations"), self.toggle_associations_overlay)
+            _icon("show_associations"), util.tr("Show Associations"), self.toggle_associations_overlay)
         self.show_associations_action.setCheckable(True)
         self.refresh_widgets_action = self._add_action(
-            icon, util.tr("Reapply Classification Dropdowns"), self.refresh_classification_widgets)
+            _icon("refresh"), util.tr("Reapply Classification Dropdowns"), self.refresh_classification_widgets)
 
         from qgis.core import QgsApplication, QgsProject
         from .processing.provider import UtilityNetworkProcessingProvider
         self.processing_provider = UtilityNetworkProcessingProvider()
         QgsApplication.processingRegistry().addProvider(self.processing_provider)
-        QgsProject.instance().readProject.connect(self._on_project_read)
+        project = QgsProject.instance()
+        project.readProject.connect(self._on_project_read)
+        project.cleared.connect(self._on_project_cleared)
 
     def unload(self):
         for action in self.actions:
@@ -69,21 +77,32 @@ class UtilityNetworkPlugin:
         if self.toolbar is not None:
             self.iface.mainWindow().removeToolBar(self.toolbar)
             self.toolbar = None
+        self._release_session()
+        if self.processing_provider is not None:
+            from qgis.core import QgsApplication
+            QgsApplication.processingRegistry().removeProvider(self.processing_provider)
+            self.processing_provider = None
+        from qgis.core import QgsProject
+        project = QgsProject.instance()
+        for signal, slot in (
+                (project.readProject, self._on_project_read),
+                (project.cleared, self._on_project_cleared)):
+            try:
+                signal.disconnect(slot)
+            except (TypeError, RuntimeError):
+                pass
+
+    def _release_session(self):
+        """Drop the dock, overlay, and dirty tracker held from the project
+        that was open when they were created."""
         if self.dirty_tracker is not None:
             self.dirty_tracker.stop()
             self.dirty_tracker = None
         if self.associations_overlay is not None:
             self.associations_overlay.stop()
             self.associations_overlay = None
-        if self.processing_provider is not None:
-            from qgis.core import QgsApplication
-            QgsApplication.processingRegistry().removeProvider(self.processing_provider)
-            self.processing_provider = None
-        from qgis.core import QgsProject
-        try:
-            QgsProject.instance().readProject.disconnect(self._on_project_read)
-        except (TypeError, RuntimeError):
-            pass
+            if self.show_associations_action is not None:
+                self.show_associations_action.setChecked(False)
         if self.associations_panel_widget is not None:
             self.associations_panel_widget.stop()
             self.iface.mainWindow().removeDockWidget(self.associations_panel_widget)
@@ -130,8 +149,20 @@ class UtilityNetworkPlugin:
         from .core.schema import configure_all_widgets
         from .core.session import discover_network_layers
         layers = discover_network_layers(QgsProject.instance())
-        if layers:
-            configure_all_widgets(layers)
+        if not layers:
+            return
+        configure_all_widgets(layers)
+        rule_set = self._load_rule_set(layers)
+        groups = layers.get("AssetGroups")
+        types = layers.get("AssetTypes")
+        if rule_set is None or groups is None or types is None:
+            return
+        from .core.rules import apply_attribute_rules
+        for name, layer in layers.items():
+            apply_attribute_rules(layer, name, rule_set, groups, types)
+
+    def _on_project_cleared(self):
+        self._release_session()
 
     def _load_rule_set(self, layers_by_table):
         if "NetworkRules" not in layers_by_table or "AttributeRules" not in layers_by_table:

@@ -225,6 +225,10 @@ class SubnetworksDialog(QDialog):
         subnetwork = self._selected_subnetwork()
         if subnetwork is None:
             return
+        tier = self.tier_set.tiers.get(subnetwork.tier_id)
+        if tier is not None:
+            S.delete_subnet_line(
+                self.layers_by_table.get(f"{tier.domain_network}_SubnetLine"), subnetwork.name)
         S.delete_subnetwork(self.subnetwork_table, subnetwork.id)
         del self.tier_set.subnetworks[subnetwork.id]
         self._refresh_subnetwork_list()

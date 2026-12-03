@@ -38,8 +38,26 @@ class AssociationsOverlay:
         self.layers_by_table = layers_by_table
         self.associations_layer = associations_layer
         self._bands = []
+        self._slots = []
 
     def show(self):
+        self._listen()
+        self._rebuild()
+
+    def _listen(self):
+        if self._slots:
+            return
+        layer = self.associations_layer
+        self._slots = (
+            (layer.featureAdded, lambda _fid: self._rebuild()),
+            (layer.featureDeleted, lambda _fid: self._rebuild()),
+            (layer.committedFeaturesAdded, lambda _layer_id, _features: self._rebuild()),
+            (layer.committedFeaturesRemoved, lambda _layer_id, _ids: self._rebuild()),
+        )
+        for signal, slot in self._slots:
+            signal.connect(slot)
+
+    def _rebuild(self):
         self.clear()
         for feature in self.associations_layer.getFeatures():
             band = self._band_for(feature)
@@ -68,4 +86,10 @@ class AssociationsOverlay:
         self._bands = []
 
     def stop(self):
+        for signal, slot in self._slots:
+            try:
+                signal.disconnect(slot)
+            except (TypeError, RuntimeError):
+                pass
+        self._slots = []
         self.clear()

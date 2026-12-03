@@ -7,6 +7,8 @@ dirty-area tracking - section 4 of the plugin's spec.
 
 from __future__ import annotations
 
+import math
+
 from .associations import CONNECTIVITY, logical_connections_of
 
 
@@ -34,15 +36,34 @@ def connection_points(geometry):
 
 
 def snap_key(point, tolerance: float):
-    """Point coordinates rounded to ``tolerance``, so two vertices within it
-    of each other land on the same key. ``tolerance`` 0 means exact match."""
+    """Grid cell for ``point``. ``tolerance`` 0 keeps the exact coordinate.
+    A positive tolerance uses ``floor(coord / tolerance)`` so a later lookup
+    can check the neighboring cells. The cell is only a bucket: two vertices
+    count as the same point when :func:`features_at` says the real distance
+    is within ``tolerance``."""
     if tolerance <= 0:
         return (point.x(), point.y())
-    return (round(point.x() / tolerance), round(point.y() / tolerance))
+    return (math.floor(point.x() / tolerance), math.floor(point.y() / tolerance))
+
+
+def _cells_near(point, tolerance: float):
+    key = snap_key(point, tolerance)
+    if tolerance <= 0:
+        return (key,)
+    cx, cy = key
+    return ((cx + dx, cy + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+
+
+def _within(ax, ay, bx, by, tolerance: float) -> bool:
+    if tolerance <= 0:
+        return ax == bx and ay == by
+    dx = ax - bx
+    dy = ay - by
+    return dx * dx + dy * dy <= tolerance * tolerance
 
 
 def build_coincidence_graph(layers_by_table: dict, tolerance: float = 0.0) -> dict:
-    """``{snap_key: [(table, fid), ...]}`` for every network feature's
+    """``{cell: [(table, fid, x, y), ...]}`` for every network feature's
     connection point(s) in ``layers_by_table`` (``{table_name: QgsVectorLayer}``,
     spatial layers only - pass a subset, not the whole schema, to leave out
     the lookup/Associations tables and any layer that shouldn't take part,
@@ -51,8 +72,24 @@ def build_coincidence_graph(layers_by_table: dict, tolerance: float = 0.0) -> di
     for table_name, layer in layers_by_table.items():
         for feature in layer.getFeatures():
             for point in connection_points(feature.geometry()):
-                graph.setdefault(snap_key(point, tolerance), []).append((table_name, feature.id()))
+                graph.setdefault(snap_key(point, tolerance), []).append(
+                    (table_name, feature.id(), point.x(), point.y()))
     return graph
+
+
+def features_at(graph: dict, point, tolerance: float = 0.0, ignore=None) -> set:
+    """``(table, fid)`` of features with a stored connection point within
+    ``tolerance`` of ``point``. ``ignore`` is one ``(table, fid)`` left out
+    (the feature being queried)."""
+    found = set()
+    px, py = point.x(), point.y()
+    for key in _cells_near(point, tolerance):
+        for table_name, fid, x, y in graph.get(key, ()):
+            if ignore == (table_name, fid):
+                continue
+            if _within(px, py, x, y, tolerance):
+                found.add((table_name, fid))
+    return found
 
 
 def coincident_neighbors(graph: dict, layers_by_table: dict, table_name: str, fid: int,
@@ -63,9 +100,7 @@ def coincident_neighbors(graph: dict, layers_by_table: dict, table_name: str, fi
     geometry = layer.getFeature(fid).geometry()
     neighbors = set()
     for point in connection_points(geometry):
-        for other in graph.get(snap_key(point, tolerance), ()):
-            if other != (table_name, fid):
-                neighbors.add(other)
+        neighbors |= features_at(graph, point, tolerance, ignore=(table_name, fid))
     return neighbors
 
 
@@ -78,24 +113,31 @@ def connected_features(graph: dict, layers_by_table: dict, associations_layer,
     return neighbors
 
 
-def _structural_issue(table_name, fid, points, is_line, graph, associations_layer, tolerance):
-    """A point feature with no connection at all, or a line with an
-    endpoint that touches nothing - as a ``{"severity": "warning", ...}``
-    dict, or ``None`` if there's nothing to flag. Warnings, not errors: a
-    feature flagged here may still be perfectly valid mid-edit (the next
-    click might connect it)."""
-    connected_any = bool(logical_connections_of(associations_layer, table_name, fid))
-    unconnected_points = [p for p in points if len(graph.get(snap_key(p, tolerance), [])) <= 1]
-    if not unconnected_points or (connected_any and len(unconnected_points) < len(points)):
-        return None
-    if is_line and len(unconnected_points) < len(points):
-        return None  # at least one end connects; a dangling other end alone isn't flagged here
-    if connected_any:
-        return None
-    message = ("has a dangling end with nothing connected to it" if is_line
-              else "is not connected to anything")
-    return {"severity": "warning", "message": f"{table_name} #{fid} {message}",
-           "table": table_name, "fid": fid}
+def _structural_issues(table_name, fid, points, is_line, graph, associations_layer, tolerance):
+    """Warnings for a point feature with no connection at all, or one
+    warning per line endpoint that touches nothing. A line open at one end
+    is included. Warnings, not errors: a feature flagged here may still be
+    perfectly valid mid-edit (the next click might connect it)."""
+    ignore = (table_name, fid)
+    if not is_line:
+        if logical_connections_of(associations_layer, table_name, fid):
+            return []
+        if any(features_at(graph, point, tolerance, ignore) for point in points):
+            return []
+        return [{"severity": "warning",
+                "message": f"{table_name} #{fid} is not connected to anything",
+                "table": table_name, "fid": fid}]
+    issues = []
+    for point in points:
+        if features_at(graph, point, tolerance, ignore):
+            continue
+        issues.append({
+            "severity": "warning",
+            "message": (f"{table_name} #{fid} has an open end at "
+                       f"({point.x():.3f}, {point.y():.3f})"),
+            "table": table_name, "fid": fid,
+        })
+    return issues
 
 
 def _rule_violations_for(layer, table_name, fid, layers_by_table, associations_layer, graph,
@@ -132,7 +174,7 @@ def _rule_violations_for(layer, table_name, fid, layers_by_table, associations_l
 
 def validate_topology(layers_by_table: dict, associations_layer, tolerance: float = 0.0,
                       rule_set=None, asset_group_table=None, asset_type_table=None):
-    """Basic structural problems (see :func:`_structural_issue`), plus,
+    """Basic structural problems (see :func:`_structural_issues`), plus,
     when ``rule_set`` (and ``asset_group_table``/``asset_type_table``) are
     given, every actual connection checked against its enabled Network
     Rules of type "connectivity" (see :func:`_rule_violations_for`). With
@@ -152,10 +194,8 @@ def validate_topology(layers_by_table: dict, associations_layer, tolerance: floa
             if not points:
                 continue
             fid = feature.id()
-            issue = _structural_issue(table_name, fid, points, is_line, graph,
-                                      associations_layer, tolerance)
-            if issue is not None:
-                issues.append(issue)
+            issues.extend(_structural_issues(
+                table_name, fid, points, is_line, graph, associations_layer, tolerance))
             if check_rules:
                 issues += _rule_violations_for(
                     layer, table_name, fid, layers_by_table, associations_layer, graph, tolerance,
@@ -178,10 +218,13 @@ class DirtyAreaTracker:
             # reliable on every provider - this avoids needing that requery.
             added = lambda _layer_id, features: self._on_features_added(features)
             changed = lambda _fid, geometry: self._add_extent(geometry.boundingBox())
+            deleted = lambda fid, layer=layer: self._on_deleted(layer, fid)
             layer.committedFeaturesAdded.connect(added)
             layer.geometryChanged.connect(changed)
+            layer.featureDeleted.connect(deleted)
             self._connections.append((layer.committedFeaturesAdded, added))
             self._connections.append((layer.geometryChanged, changed))
+            self._connections.append((layer.featureDeleted, deleted))
 
     def stop(self):
         for signal, slot in self._connections:
@@ -203,6 +246,14 @@ class DirtyAreaTracker:
         for feature in features:
             if feature.hasGeometry():
                 self._add_extent(feature.geometry().boundingBox())
+
+    def _on_deleted(self, layer, fid):
+        # The edit buffer has already dropped the feature. The provider still
+        # has it until the user saves, which is where the old location lives.
+        from qgis.core import QgsFeatureRequest
+        feature = next(layer.dataProvider().getFeatures(QgsFeatureRequest().setFilterFid(fid)), None)
+        if feature is not None and feature.hasGeometry():
+            self._add_extent(feature.geometry().boundingBox())
 
     def dirty_extents(self):
         """Every bounding box touched since the tracker started, or was last cleared."""

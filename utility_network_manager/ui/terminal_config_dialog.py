@@ -11,7 +11,7 @@ from qgis.PyQt.QtWidgets import (
     QSplitter, QVBoxLayout, QWidget,
 )
 
-from ..config.terminals import DIRECTIONS
+from ..config.terminals import BIDIRECTIONAL
 from .. import util
 from ..core import terminals as T
 
@@ -73,12 +73,9 @@ class TerminalConfigDialog(QDialog):
         path_row = QHBoxLayout()
         self.from_combo = QComboBox()
         self.to_combo = QComboBox()
-        self.direction_combo = QComboBox()
-        self.direction_combo.addItems(list(DIRECTIONS))
         path_row.addWidget(self.from_combo)
         path_row.addWidget(QLabel("→"))
         path_row.addWidget(self.to_combo)
-        path_row.addWidget(self.direction_combo)
         paths_layout.addLayout(path_row)
         path_buttons = QHBoxLayout()
         add_path = QPushButton(util.tr("Add Path"))
@@ -146,7 +143,7 @@ class TerminalConfigDialog(QDialog):
         for path in config.paths:
             from_name = config.terminal(path.from_terminal).name
             to_name = config.terminal(path.to_terminal).name
-            self.path_list.addItem(f"{from_name} → {to_name}  ({path.direction})")
+            self.path_list.addItem(f"{from_name} → {to_name}")
 
     # --------------------------------------------------------- config CRUD
     def _add_config(self):
@@ -223,7 +220,6 @@ class TerminalConfigDialog(QDialog):
             return
         from_id = self.from_combo.currentData()
         to_id = self.to_combo.currentData()
-        direction = self.direction_combo.currentText()
         if from_id == to_id:
             QMessageBox.warning(self, util.tr("Add Path"),
                                util.tr("A terminal cannot have a path to itself."))
@@ -233,7 +229,7 @@ class TerminalConfigDialog(QDialog):
                                util.tr("A path between these terminals already exists."))
             return
         from ..config.terminals import TerminalPath
-        config.paths.append(TerminalPath(from_id, to_id, direction))
+        config.paths.append(TerminalPath(from_id, to_id, BIDIRECTIONAL))
         self._save()
         self._refresh_terminals_and_paths()
 

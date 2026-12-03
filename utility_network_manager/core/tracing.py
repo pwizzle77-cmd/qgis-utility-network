@@ -14,9 +14,11 @@ from __future__ import annotations
 from collections import deque
 
 from .associations import CONNECTIVITY, connectivity_terminals_between, logical_connections_of
-from .topology import build_coincidence_graph, connection_points, snap_key
+from .topology import build_coincidence_graph, connection_points, features_at
 
 CONNECTED = "connected"
+# Kept so an older caller can still pass it. It runs the connected search.
+# The dialog and the processing tool do not offer it.
 ISOLATION = "isolation"
 UPSTREAM = "upstream"
 DOWNSTREAM = "downstream"
@@ -24,6 +26,8 @@ SHORTEST_PATH = "shortest_path"
 TRACE_TYPES = (CONNECTED, ISOLATION, UPSTREAM, DOWNSTREAM, SHORTEST_PATH)
 
 FUNCTIONS = ("count", "sum", "min", "max", "avg")
+# What Run A Trace and the processing tool offer. Isolation is not one of them.
+OFFERED_TRACE_TYPES = (CONNECTED, UPSTREAM, DOWNSTREAM, SHORTEST_PATH)
 
 
 class TraceError(Exception):
@@ -73,6 +77,21 @@ def _passes_filter(table_name: str, fid: int, layer, config: TraceConfig) -> boo
     return True
 
 
+def _conducts(layer, fid) -> bool:
+    """False when this feature's ``enabled`` field is explicitly false.
+    An empty value stays traceable: new features leave the field unset."""
+    feature = layer.getFeature(fid)
+    if not feature.isValid():
+        return False
+    index = feature.fields().indexFromName("enabled")
+    if index < 0:
+        return True
+    value = feature[index]
+    if value is None:
+        return True
+    return bool(value)
+
+
 def _edge_direction(associations_layer, layers_by_table: dict, asset_type_table, terminal_config_table,
                     table_x: str, fid_x: int, table_y: str, fid_y: int):
     """``"downstream"``/``"upstream"`` if going from X to Y is known (from
@@ -117,13 +136,20 @@ def _neighbors_of(graph, layers_by_table, associations_layer, table_name, fid, t
     between two pipe segments): there, nothing passes through to the far
     side except the barrier itself, so the trace actually stops at it
     instead of hopping straight across via their shared vertex."""
+    from qgis.core import QgsWkbTypes
     here = (table_name, fid)
     layer = layers_by_table[table_name]
     geometry = layer.getFeature(fid).geometry()
+    point_kind = QgsWkbTypes.GeometryType.PointGeometry
     neighbors = set()
     for point in connection_points(geometry):
-        clique = graph.get(snap_key(point, tolerance), ())
-        others = {other for other in clique if other != here}
+        others = features_at(graph, point, tolerance, ignore=here)
+        # A device sitting on this vertex is part of the path. Step to it,
+        # and let it step onward. Lines with no device still hop to each other.
+        points = {other for other in others
+                 if layers_by_table[other[0]].geometryType() == point_kind}
+        if points:
+            others = points
         blockers = others & barriers
         if blockers and here not in barriers:
             neighbors |= blockers
@@ -164,7 +190,10 @@ def run_trace(layers_by_table: dict, associations_layer, starting_points, config
                 graph, layers_by_table, associations_layer, table_name, fid, tolerance, config.barriers):
             if (other_table, other_fid) in seen or other_table not in layers_by_table:
                 continue
-            if not _passes_filter(other_table, other_fid, layers_by_table[other_table], config):
+            other_layer = layers_by_table[other_table]
+            if not _conducts(other_layer, other_fid):
+                continue
+            if not _passes_filter(other_table, other_fid, other_layer, config):
                 continue
             if directional:
                 direction = _edge_direction(
@@ -199,7 +228,10 @@ def _shortest_path(layers_by_table, associations_layer, starting_points, config,
             other_table, other_fid = other
             if other_table not in layers_by_table:
                 continue
-            if not _passes_filter(other_table, other_fid, layers_by_table[other_table], config):
+            other_layer = layers_by_table[other_table]
+            if not _conducts(other_layer, other_fid):
+                continue
+            if not _passes_filter(other_table, other_fid, other_layer, config):
                 continue
             came_from[other] = (table_name, fid)
             frontier.append(other)

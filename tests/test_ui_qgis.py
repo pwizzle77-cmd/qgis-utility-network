@@ -199,7 +199,6 @@ class UiTests(unittest.TestCase):
 
         dialog.from_combo.setCurrentIndex(0)
         dialog.to_combo.setCurrentIndex(1)
-        dialog.direction_combo.setCurrentText("upstream_to_downstream")
         dialog._add_path()
         self.assertEqual(len(dialog._current().paths), 1)
 
@@ -470,16 +469,50 @@ class UiTests(unittest.TestCase):
         dialog._remove_template()
         self.assertEqual(self.layers["FeatureTemplates"].featureCount(), 0)
 
-    def test_templates_dialog_new_feature_refuses_a_non_point_layer(self):
+    def test_templates_dialog_new_feature_digitizes_a_line(self):
         from unittest.mock import patch
         from qun_under_test.ui.templates_dialog import TemplatesDialog
         dialog = TemplatesDialog(self.iface, self.layers)
         self.addCleanup(dialog.stop)
         line_type = next(f for f in self.layers["AssetTypes"].getFeatures()
                          if f["network_class"] == "Line")
+        group = int(line_type["asset_group_code"])
         form_values = dict(name="Standard Line", table_name="Electric_Line",
-                           asset_group_code=int(line_type["asset_group_code"]),
+                           asset_group_code=group,
                            asset_type_code=int(line_type["asset_type_code"]), defaults={})
+        with patch("qun_under_test.ui.templates_dialog._TemplateForm") as FormClass:
+            form_instance = FormClass.return_value
+            form_instance.exec.return_value = QDialog.DialogCode.Accepted
+            form_instance.values.return_value = form_values
+            dialog._add_template()
+        line = self.layers["Electric_Line"]
+        dialog._start_creating()
+        self.assertIs(self.canvas.mapTool(), dialog._tool)
+        dialog._tool.add_vertex(QgsPointXY(0, 0))
+        dialog._tool.finish()
+        self.assertIn("two vertices", dialog.status_label.text())
+        self.assertEqual(line.featureCount(), 0)
+        self.assertIs(self.canvas.mapTool(), dialog._tool)
+        dialog._tool.cancel()
+        self.assertIsNone(dialog._tool)
+        self.assertEqual(line.featureCount(), 0)
+
+        dialog._start_creating()
+        dialog._tool.add_vertex(QgsPointXY(0, 0))
+        dialog._tool.add_vertex(QgsPointXY(10, 0))
+        dialog._tool.finish()
+        self.assertIsNone(dialog._tool)
+        created = next(line.getFeatures())
+        self.assertEqual(created.geometry().asPolyline(), [QgsPointXY(0, 0), QgsPointXY(10, 0)])
+        self.assertEqual(created["assetgroup"], group)
+
+    def test_templates_dialog_new_feature_refuses_a_polygon_layer(self):
+        from unittest.mock import patch
+        from qun_under_test.ui.templates_dialog import TemplatesDialog
+        dialog = TemplatesDialog(self.iface, self.layers)
+        self.addCleanup(dialog.stop)
+        form_values = dict(name="Boundary", table_name="StructureBoundary",
+                           asset_group_code=1, asset_type_code=1, defaults={})
         with patch("qun_under_test.ui.templates_dialog._TemplateForm") as FormClass:
             form_instance = FormClass.return_value
             form_instance.exec.return_value = QDialog.DialogCode.Accepted
@@ -737,6 +770,13 @@ class UiTests(unittest.TestCase):
             plugin.refresh_classification_widgets()
             info.assert_called_once()
 
+    def _icon_signature(self, icon):
+        image = icon.pixmap(32, 32).toImage()
+        self.assertFalse(image.isNull())
+        return tuple(image.pixel(x, y)
+                     for y in range(0, image.height(), 4)
+                     for x in range(0, image.width(), 4))
+
     def test_plugin_has_its_own_named_toolbar_with_every_action_on_it(self):
         """A dedicated toolbar, not the generic shared one addToolBarIcon()
         would use: a stable objectName is what lets a ribbon-customizer
@@ -749,6 +789,8 @@ class UiTests(unittest.TestCase):
         self.assertEqual(plugin.toolbar.objectName(), "UtilityNetworkManagerToolBar")
         self.assertGreater(len(plugin.actions), 0)
         self.assertEqual(list(plugin.toolbar.actions()), plugin.actions)
+        signatures = [self._icon_signature(action.icon()) for action in plugin.actions]
+        self.assertEqual(len(set(signatures)), len(signatures))
         self.assertIn(plugin.toolbar, self.win.findChildren(type(plugin.toolbar)))
         plugin.unload()
         self.assertIsNone(plugin.toolbar)

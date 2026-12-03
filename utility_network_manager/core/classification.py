@@ -14,7 +14,7 @@ every dropdown that already points at it.
 from __future__ import annotations
 
 from ..config.classification import AssetGroup, AssetType, ClassificationSet, DomainNetwork, NetworkClass
-from .schema import GROUP_TABLE_FIELDS, TYPE_TABLE_FIELDS, fill_lookup_table
+from .schema import GROUP_TABLE_FIELDS, TYPE_TABLE_FIELDS
 from .terminals import domain_and_class_of_table, table_name_for
 
 
@@ -89,6 +89,57 @@ def load_classification_set(layers_by_table: dict, group_table, type_table) -> C
     return result
 
 
+def _lookup_features(layer, field_names, rows):
+    from qgis.core import QgsFeature
+    features = []
+    for row in rows:
+        feature = QgsFeature(layer.fields())
+        for field_name, value in zip(field_names, row):
+            feature.setAttribute(field_name, value)
+        features.append(feature)
+    return features
+
+
+def _copy_rows(layer, field_names):
+    """Rows currently stored, without their feature ids, so they can be written back."""
+    return _lookup_features(layer, field_names, [
+        tuple(feature[name] for name in field_names) for feature in layer.getFeatures()
+    ])
+
+
+def _rewrite_lookup(layer, features):
+    """Replace every row inside an edit session, then commit.
+
+    A failure before commit rolls the session back, so a failed insert does
+    not leave the table empty. A layer the user is already editing keeps the
+    change on that session's undo stack instead of being committed here.
+    """
+    own = not layer.isEditable()
+    if own and not layer.startEditing():
+        raise RuntimeError(f"{layer.name()}: could not start editing")
+    layer.beginEditCommand("Save classification")
+    try:
+        ids = [feature.id() for feature in layer.getFeatures()]
+        if ids and not layer.deleteFeatures(ids):
+            raise RuntimeError(f"{layer.name()}: could not clear its rows")
+        if features and not layer.addFeatures(features):
+            raise RuntimeError(f"{layer.name()}: could not write its rows")
+        layer.endEditCommand()
+    except Exception:
+        layer.destroyEditCommand()
+        if own and layer.isEditable():
+            layer.rollBack()
+        raise
+    if not own:
+        return
+    if layer.commitChanges():
+        return
+    message = "; ".join(layer.commitErrors()) or "commit failed"
+    if layer.isEditable():
+        layer.rollBack()
+    raise RuntimeError(f"{layer.name()}: {message}")
+
+
 def save_classification_set(group_table, type_table, classification: ClassificationSet):
     """Fully rewrites both tables from ``classification`` - safe to call
     after every edit, since every dropdown that reads them filters by field
@@ -98,21 +149,31 @@ def save_classification_set(group_table, type_table, classification: Classificat
     field, not part of the classification model) by asset type code,
     across the rewrite - losing an assigned terminal configuration on every
     unrelated classification edit would be a real regression, not just a
-    missing nice-to-have."""
+    missing nice-to-have.
+
+    Both writes go through an edit session. If the second one fails, the
+    first is put back, so a failed save does not leave the lookups empty.
+    """
     terminal_config_ids = {
         (f["domain_network"], f["network_class"], int(f["asset_group_code"]), int(f["asset_type_code"])):
         f["terminal_config_id"]
         for f in type_table.getFeatures()
     }
-
-    group_provider = group_table.dataProvider()
-    group_provider.deleteFeatures([f.id() for f in group_table.getFeatures()])
-    fill_lookup_table(group_table, GROUP_TABLE_FIELDS, classification.group_rows())
-
-    type_provider = type_table.dataProvider()
-    type_provider.deleteFeatures([f.id() for f in type_table.getFeatures()])
-    rows = []
+    old_groups = _copy_rows(group_table, GROUP_TABLE_FIELDS)
+    old_types = _copy_rows(type_table, TYPE_TABLE_FIELDS)
+    group_features = _lookup_features(group_table, GROUP_TABLE_FIELDS, classification.group_rows())
+    type_rows = []
     for domain, class_name, group_code, type_code, type_name, description in classification.type_rows():
         terminal_config_id = terminal_config_ids.get((domain, class_name, group_code, type_code))
-        rows.append((domain, class_name, group_code, type_code, type_name, description, terminal_config_id))
-    fill_lookup_table(type_table, TYPE_TABLE_FIELDS, rows)
+        type_rows.append((domain, class_name, group_code, type_code, type_name, description, terminal_config_id))
+    type_features = _lookup_features(type_table, TYPE_TABLE_FIELDS, type_rows)
+    try:
+        _rewrite_lookup(group_table, group_features)
+        _rewrite_lookup(type_table, type_features)
+    except Exception:
+        try:
+            _rewrite_lookup(group_table, old_groups)
+            _rewrite_lookup(type_table, old_types)
+        except Exception:
+            pass
+        raise

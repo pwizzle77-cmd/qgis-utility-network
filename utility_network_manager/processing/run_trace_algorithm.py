@@ -15,8 +15,10 @@ from qgis.core import (
 )
 from qgis.PyQt.QtCore import QMetaType
 
+from ..core.session import conducting_layers
+from ..core.terminals import domain_and_class_of_table
 from ..core.topology import connection_points
-from ..core.tracing import TRACE_TYPES, TraceConfig, TraceError, run_trace
+from ..core.tracing import OFFERED_TRACE_TYPES, TraceConfig, TraceError, run_trace
 
 
 def _parse_fids(text: str):
@@ -53,7 +55,7 @@ class RunATraceAlgorithm(QgsProcessingAlgorithm):
         return "utility_network_manager"
 
     def shortHelpString(self):
-        return ("The same trace as the Run A Trace dialog - connected, isolation, "
+        return ("The same trace as the Run A Trace dialog - connected, "
                "upstream, downstream or shortest_path - driven by parameters instead "
                "of map clicks. Starting points are the Starting Layer's features "
                "named in Starting Feature IDs (comma-separated); barriers, if given, "
@@ -68,7 +70,7 @@ class RunATraceAlgorithm(QgsProcessingAlgorithm):
             self.LAYERS, "Network layers to trace", layerType=QgsProcessing.SourceType.TypeVectorAnyGeometry))
         self.addParameter(QgsProcessingParameterVectorLayer(self.ASSOCIATIONS, "Associations table"))
         self.addParameter(QgsProcessingParameterEnum(
-            self.TRACE_TYPE, "Trace type", options=list(TRACE_TYPES), defaultValue=0))
+            self.TRACE_TYPE, "Trace type", options=list(OFFERED_TRACE_TYPES), defaultValue=0))
         self.addParameter(QgsProcessingParameterVectorLayer(self.STARTING_LAYER, "Starting layer"))
         self.addParameter(QgsProcessingParameterString(
             self.STARTING_FIDS, "Starting feature IDs (comma-separated)"))
@@ -92,7 +94,7 @@ class RunATraceAlgorithm(QgsProcessingAlgorithm):
         if not layers:
             raise QgsProcessingException("At least one network layer is required.")
         associations_layer = self.parameterAsVectorLayer(parameters, self.ASSOCIATIONS, context)
-        trace_type = TRACE_TYPES[self.parameterAsEnum(parameters, self.TRACE_TYPE, context)]
+        trace_type = OFFERED_TRACE_TYPES[self.parameterAsEnum(parameters, self.TRACE_TYPE, context)]
 
         starting_layer = self.parameterAsVectorLayer(parameters, self.STARTING_LAYER, context)
         starting_fids = _parse_fids(self.parameterAsString(parameters, self.STARTING_FIDS, context))
@@ -110,6 +112,9 @@ class RunATraceAlgorithm(QgsProcessingAlgorithm):
         terminal_config_table = self.parameterAsVectorLayer(parameters, self.TERMINAL_CONFIGS, context)
 
         layers_by_table = {layer.name(): layer for layer in layers}
+        parsed = domain_and_class_of_table(starting_layer.name())
+        if parsed is not None:
+            layers_by_table = conducting_layers(layers_by_table, parsed[0])
         trace_config = TraceConfig(trace_type, barriers=barriers, filter_expression=filter_expression)
         try:
             result = run_trace(layers_by_table, associations_layer, starting_points, trace_config,

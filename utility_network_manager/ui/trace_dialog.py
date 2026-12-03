@@ -1,14 +1,15 @@
 """Run A Trace: the Advanced Tracing Framework's UI - section 7 of the
 plugin's spec. Pick a trace type and one or more starting points (and,
-for Connected/Isolation/Upstream/Downstream, optional barriers and a
-filter expression), run it, see the result selected on the map, and
-optionally compute a function summary over it.
+for any type, optional barriers and a filter expression), run it, see
+the result selected on the map, and optionally compute a function
+summary over it. The walk stays in the first starting point's domain.
 """
 
+from qgis.gui import QgsFieldExpressionWidget
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QGroupBox, QHBoxLayout, QLabel,
-    QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
+    QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QGroupBox,
+    QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
     QVBoxLayout,
 )
 
@@ -21,7 +22,6 @@ FEATURE_ROLE = Qt.ItemDataRole.UserRole
 
 TRACE_TYPE_LABELS = (
     (T.CONNECTED, "Connected"),
-    (T.ISOLATION, "Isolation"),
     (T.UPSTREAM, "Upstream"),
     (T.DOWNSTREAM, "Downstream"),
     (T.SHORTEST_PATH, "Shortest Path"),
@@ -42,6 +42,7 @@ class TraceDialog(QDialog):
         super().__init__(parent or iface.mainWindow())
         self.iface = iface
         self.canvas = iface.mapCanvas()
+        self.layers_by_table = layers_by_table
         self.associations_layer = associations_layer
         self.asset_type_table = asset_type_table
         self.terminal_config_table = terminal_config_table
@@ -60,6 +61,17 @@ class TraceDialog(QDialog):
             self.trace_type_combo.addItem(util.tr(label), value)
         type_row.addWidget(self.trace_type_combo)
         layout.addLayout(type_row)
+
+        form = QFormLayout()
+        self.tolerance_spin = QDoubleSpinBox()
+        self.tolerance_spin.setDecimals(6)
+        self.tolerance_spin.setRange(0, 1_000_000)
+        self.tolerance_spin.setValue(0.0)
+        self.tolerance_spin.setToolTip(
+            util.tr("Treat vertices this far apart (map units) as the same point. "
+                   "0 means exact coincidence only."))
+        form.addRow(util.tr("Coincidence tolerance"), self.tolerance_spin)
+        layout.addLayout(form)
 
         start_box = QGroupBox(util.tr("Starting Points"))
         start_layout = QVBoxLayout(start_box)
@@ -91,7 +103,10 @@ class TraceDialog(QDialog):
 
         filter_row = QHBoxLayout()
         filter_row.addWidget(QLabel(util.tr("Filter expression (optional):")))
-        self.filter_edit = QLineEdit()
+        self.filter_edit = QgsFieldExpressionWidget(self)
+        sample = next(iter(self.traceable_layers.values()), None)
+        if sample is not None:
+            self.filter_edit.setLayer(sample)
         filter_row.addWidget(self.filter_edit)
         layout.addLayout(filter_row)
 
@@ -184,10 +199,20 @@ class TraceDialog(QDialog):
             QMessageBox.information(self, util.tr("Run A Trace"),
                                    util.tr("Shortest Path needs exactly two starting points."))
             return
+        expression = self.filter_edit.expression().strip()
+        if expression and not self.filter_edit.isValidExpression():
+            QMessageBox.warning(self, util.tr("Run A Trace"),
+                               util.tr("The filter expression is not valid."))
+            return
+        from ..core.terminals import domain_and_class_of_table
+        parsed = domain_and_class_of_table(starting_points[0][0])
+        layers = (session.conducting_layers(self.layers_by_table, parsed[0])
+                 if parsed is not None else self.traceable_layers)
         config = T.TraceConfig(trace_type, barriers=self._items(self.barrier_list),
-                               filter_expression=self.filter_edit.text().strip() or None)
+                               filter_expression=expression or None)
         try:
-            result = T.run_trace(self.traceable_layers, self.associations_layer, starting_points, config,
+            result = T.run_trace(layers, self.associations_layer, starting_points, config,
+                                 tolerance=self.tolerance_spin.value(),
                                  asset_type_table=self.asset_type_table,
                                  terminal_config_table=self.terminal_config_table)
         except T.TraceError as err:
@@ -204,11 +229,31 @@ class TraceDialog(QDialog):
             self.status_label.setText(message)
 
     def _select_result(self, result):
+        from qgis.core import QgsRectangle
         by_table: dict = {}
         for table_name, fid in result.features:
             by_table.setdefault(table_name, []).append(fid)
+        extent = None
         for name, layer in self.traceable_layers.items():
-            layer.selectByIds(by_table.get(name, []))
+            ids = by_table.get(name, [])
+            layer.selectByIds(ids)
+            for feature in layer.getSelectedFeatures():
+                if not feature.hasGeometry():
+                    continue
+                box = feature.geometry().boundingBox()
+                if extent is None:
+                    extent = QgsRectangle(box)
+                else:
+                    extent.combineExtentWith(box)
+        if extent is None or extent.isNull():
+            return
+        if extent.isEmpty():
+            pad = self.canvas.extent().width() * 0.05 or 1
+            extent.grow(pad)
+        else:
+            extent.scale(1.2)
+        self.canvas.setExtent(extent)
+        self.canvas.refresh()
 
     # ---------------------------------------------------------------- summary
     def _refresh_summary_fields(self, table_name):

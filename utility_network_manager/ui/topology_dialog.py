@@ -64,14 +64,12 @@ class TopologyDialog(QDialog):
         buttons.button(QDialogButtonBox.StandardButton.Close).clicked.connect(self.accept)
         layout.addWidget(buttons)
 
-        self._update_dirty_label()
         self.validate()
 
-    def _update_dirty_label(self):
+    def _show_dirty_count(self, count):
         if self.dirty_tracker is None:
             self.dirty_label.setText("")
             return
-        count = len(self.dirty_tracker.dirty_extents())
         self.dirty_label.setText(
             util.tr("{} area(s) edited since the last validation.").format(count) if count
             else util.tr("No edits since the last validation."))
@@ -95,9 +93,11 @@ class TopologyDialog(QDialog):
             else util.tr("{} error(s), {} warning(s) - see below. A warning may simply not be "
                        "finished yet; an error is a connection no network rule permits."
                        ).format(errors, warnings))
+        pending = 0
         if self.dirty_tracker is not None:
+            pending = len(self.dirty_tracker.dirty_extents())
             self.dirty_tracker.clear()
-        self._update_dirty_label()
+        self._show_dirty_count(pending)
 
     def _zoom_to_item(self, item):
         ref = item.data(REF_ROLE)

@@ -24,6 +24,25 @@ def upsert_row(table, id_field: str, row_id: int, values: dict):
         raise RuntimeError(f"could not save {table.name()} row {row_id}: {provider.error().message()}")
 
 
+def edit_features(layer, title, change):
+    """Run ``change()`` inside an edit command so Ctrl+Z can undo it.
+
+    Starts an edit session when the layer is not editable, and leaves that
+    session open. Committing here would clear the undo stack.
+    """
+    if not layer.isEditable() and not layer.startEditing():
+        message = layer.dataProvider().error().message()
+        raise RuntimeError(f"could not start editing {layer.name()}: {message}")
+    layer.beginEditCommand(title)
+    try:
+        result = change()
+    except Exception:
+        layer.destroyEditCommand()
+        raise
+    layer.endEditCommand()
+    return result
+
+
 def delete_row(table, id_field: str, row_id: int):
     from qgis.core import QgsFeatureRequest
     existing = next(table.getFeatures(

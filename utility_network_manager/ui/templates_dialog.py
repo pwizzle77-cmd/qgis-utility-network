@@ -1,13 +1,14 @@
 """Feature Templates: a named combination of a network class's asset
 group/type plus default attribute values, applied to a brand-new feature
-(click the map, point layers only - see the README) or restamped onto one
-that already exists (click to pick it, any geometry type) - section 8 of
-the plugin's spec (Editing Tools & Templates).
+(one click for a point, a vertex sketch finished with right-click for a
+line) or restamped onto one that already exists (click to pick it, any
+geometry type) - section 8 of the plugin's spec (Editing Tools & Templates).
 """
 
 from qgis.core import QgsGeometry, QgsWkbTypes
-from qgis.gui import QgsMapTool
+from qgis.gui import QgsMapTool, QgsRubberBand
 from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
@@ -113,7 +114,93 @@ class _ClickPointTool(QgsMapTool):
 
     def canvasReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
-            self.on_click(self.toMapCoordinates(event.pos()))
+            self.on_click(self._snapped(event))
+
+    def _snapped(self, event):
+        utils = self.canvas().snappingUtils()
+        if utils is not None:
+            match = utils.snapToMap(event.pos())
+            if match.isValid():
+                return match.point()
+        return self.toMapCoordinates(event.pos())
+
+
+class _DigitizeLineTool(QgsMapTool):
+    """Sketch a line: left click adds a vertex, right-click or Enter
+    finishes when there are at least two, Escape cancels. The canvas
+    snapping settings apply, so an end can land on an existing feature."""
+
+    def __init__(self, canvas, on_finished, on_need_more):
+        super().__init__(canvas)
+        self.on_finished = on_finished
+        self.on_need_more = on_need_more
+        self.points = []
+        self.band = QgsRubberBand(canvas, QgsWkbTypes.GeometryType.LineGeometry)
+        self._style_band()
+
+    def _style_band(self):
+        self.band.setColor(QColor("#2b6cb0"))
+        self.band.setWidth(2)
+        self.band.setIcon(QgsRubberBand.IconType.ICON_CIRCLE)
+        self.band.setIconSize(6)
+
+    def _snapped(self, event):
+        utils = self.canvas().snappingUtils()
+        if utils is not None:
+            match = utils.snapToMap(event.pos())
+            if match.isValid():
+                return match.point()
+        return self.toMapCoordinates(event.pos())
+
+    def add_vertex(self, point):
+        self.points.append(point)
+        self._redraw()
+
+    def canvasReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.add_vertex(self._snapped(event))
+        elif event.button() == Qt.MouseButton.RightButton:
+            self.finish()
+
+    def canvasMoveEvent(self, event):
+        if self.points:
+            self._redraw(self._snapped(event))
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape:
+            self.cancel()
+        elif event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.finish()
+        elif event.key() == Qt.Key.Key_Backspace and self.points:
+            self.points.pop()
+            self._redraw()
+
+    def finish(self):
+        if len(self.points) < 2:
+            self.on_need_more()
+            return
+        points = list(self.points)
+        self._clear()
+        self.on_finished(points)
+
+    def cancel(self):
+        self._clear()
+        self.on_finished(None)
+
+    def _redraw(self, cursor=None):
+        self.band.reset(QgsWkbTypes.GeometryType.LineGeometry)
+        self._style_band()
+        pts = self.points if cursor is None else self.points + [cursor]
+        for index, point in enumerate(pts):
+            self.band.addPoint(point, index == len(pts) - 1)
+
+    def _clear(self):
+        self.points = []
+        self.band.reset(QgsWkbTypes.GeometryType.LineGeometry)
+
+    def deactivate(self):
+        self._clear()
+        super().deactivate()
 
 
 class _TemplateForm(QDialog):
@@ -236,7 +323,7 @@ class TemplatesDialog(QDialog):
         layout.addLayout(crud_buttons)
 
         use_buttons = QHBoxLayout()
-        self.create_button = QPushButton(util.tr("New Feature (click map)"))
+        self.create_button = QPushButton(util.tr("New Feature"))
         self.create_button.clicked.connect(self._start_creating)
         self.apply_button = QPushButton(util.tr("Apply To Selected Feature (click map)"))
         self.apply_button.clicked.connect(self._start_applying)
@@ -325,20 +412,48 @@ class TemplatesDialog(QDialog):
                                    util.tr("Select a template first."))
             return
         layer = self.spatial_layers.get(template.table_name)
-        if layer is None or layer.geometryType() != QgsWkbTypes.GeometryType.PointGeometry:
-            QMessageBox.information(self, util.tr("Feature Templates"), util.tr(
-                "New Feature only places a point feature. Draw a line or polygon "
-                "feature with QGIS's own tools first, then use Apply To Selected "
-                "Feature to stamp this template onto it."))
+        if layer is None:
+            self._refuse_new_feature()
             return
-        self.status_label.setText(util.tr("Click the map to place the new feature…"))
-        self._tool = _ClickPointTool(self.canvas, lambda point: self._on_point_picked(template, point))
-        self.canvas.setMapTool(self._tool)
+        kind = layer.geometryType()
+        if kind == QgsWkbTypes.GeometryType.PointGeometry:
+            self.status_label.setText(util.tr("Click the map to place the new feature…"))
+            self._tool = _ClickPointTool(self.canvas, lambda point: self._on_point_picked(template, point))
+            self.canvas.setMapTool(self._tool)
+            return
+        if kind == QgsWkbTypes.GeometryType.LineGeometry:
+            self.status_label.setText(util.tr(
+                "Click each vertex. Right-click or Enter to finish the line. Esc cancels."))
+            self._tool = _DigitizeLineTool(
+                self.canvas, lambda points: self._on_line_finished(template, points),
+                self._on_line_need_more)
+            self.canvas.setMapTool(self._tool)
+            return
+        self._refuse_new_feature()
+
+    def _refuse_new_feature(self):
+        QMessageBox.information(self, util.tr("Feature Templates"), util.tr(
+            "New Feature places a point or a line. Draw a polygon with QGIS's "
+            "own tools first, then use Apply To Selected Feature to stamp this "
+            "template onto it."))
+
+    def _on_line_need_more(self):
+        self.status_label.setText(util.tr(
+            "A line needs at least two vertices. Right-click or Enter to finish."))
+
+    def _on_line_finished(self, template, points):
+        self._deactivate_tool()
+        if not points:
+            self.status_label.setText(util.tr("Line cancelled."))
+            return
+        self._create_from_geometry(template, QgsGeometry.fromPolylineXY(points))
 
     def _on_point_picked(self, template, point):
         self._deactivate_tool()
+        self._create_from_geometry(template, QgsGeometry.fromPointXY(point))
+
+    def _create_from_geometry(self, template, geometry):
         layer = self.spatial_layers[template.table_name]
-        geometry = QgsGeometry.fromPointXY(point)
         try:
             fid = T.apply_template(layer, template, geometry=geometry)
         except RuntimeError as err:

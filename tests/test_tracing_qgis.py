@@ -104,6 +104,14 @@ class TracingTests(unittest.TestCase):
         self.assertIn(("Electric_Device", b), result.barriers_hit)
         self.assertNotIn(("Electric_Device", c), result.features)
 
+    def test_a_disabled_feature_is_not_traced_through(self):
+        a, b, c, d = self._make_chain()
+        index = self.device.fields().indexFromName("enabled")
+        self.device.dataProvider().changeAttributeValues({b: {index: False}})
+        result = T.run_trace(self.traceable, self.assoc, [("Electric_Device", a)], T.TraceConfig(T.CONNECTED))
+        self.assertNotIn(("Electric_Device", b), result.features)
+        self.assertNotIn(("Electric_Device", c), result.features)
+
     def test_isolation_trace_uses_the_same_engine_as_connected(self):
         a, b, c, d = self._make_chain()
         config = T.TraceConfig(T.ISOLATION, barriers={("Electric_Device", b)})
@@ -138,8 +146,9 @@ class TracingTests(unittest.TestCase):
                              T.TraceConfig(T.SHORTEST_PATH))
         self.assertEqual(result.path[0], ("Electric_Device", a))
         self.assertEqual(result.path[-1], ("Electric_Device", c))
-        self.assertIn(("Electric_Line", 1), result.path)  # A and C are coincidence-adjacent
-        self.assertIn(("Electric_Line", 2), result.path)  # through both line segments, not B
+        self.assertIn(("Electric_Line", 1), result.path)
+        self.assertIn(("Electric_Line", 2), result.path)
+        self.assertIn(("Electric_Device", b), result.path)
 
     def test_shortest_path_is_none_when_unreachable(self):
         a, b, c, d = self._make_chain()

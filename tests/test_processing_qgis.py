@@ -200,7 +200,7 @@ class ProcessingTests(unittest.TestCase):
         alg = RunATraceAlgorithm()
         alg.initAlgorithm({})
         result = alg.processAlgorithm(
-            self._trace_params(device, line, assoc, TRACE_TYPE=4, STARTING_FIDS="1,3"),
+            self._trace_params(device, line, assoc, TRACE_TYPE=3, STARTING_FIDS="1,3"),
             self.context, self.feedback)
         sink_layer = self.context.getMapLayer(result["OUTPUT"])
         rows = {(f["table"], f["fid"]): f["path_order"] for f in sink_layer.getFeatures()}

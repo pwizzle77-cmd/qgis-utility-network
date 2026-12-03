@@ -91,10 +91,27 @@ class TopologyTests(unittest.TestCase):
         _add_point(self.device, 0, 0)
         _add_point(self.device, 0.4, 0)  # 0.4 away: within a 1.0 tolerance, not exact
         graph_exact = T.build_coincidence_graph(self.spatial, tolerance=0.0)
-        self.assertEqual(T.connected_features(graph_exact, self.spatial, self.assoc, "Electric_Device", 1), set())
+        self.assertEqual(T.connected_features(
+            graph_exact, self.spatial, self.assoc, "Electric_Device", 1, tolerance=0.0), set())
         graph_tol = T.build_coincidence_graph(self.spatial, tolerance=1.0)
-        self.assertEqual(T.connected_features(graph_tol, self.spatial, self.assoc, "Electric_Device", 1),
+        self.assertEqual(T.connected_features(
+            graph_tol, self.spatial, self.assoc, "Electric_Device", 1, tolerance=1.0),
                          {("Electric_Device", 2)})
+
+    def test_tolerance_joins_points_across_a_cell_boundary(self):
+        _add_point(self.device, 0.4, 0)
+        _add_point(self.device, 1.2, 0)  # 0.8 apart, on either side of a cell edge
+        graph = T.build_coincidence_graph(self.spatial, tolerance=1.0)
+        self.assertEqual(T.connected_features(
+            graph, self.spatial, self.assoc, "Electric_Device", 1, tolerance=1.0),
+                         {("Electric_Device", 2)})
+
+    def test_tolerance_does_not_join_a_diagonal_past_the_distance(self):
+        _add_point(self.device, -0.49, -0.49)
+        _add_point(self.device, 0.49, 0.49)  # about 1.39 apart
+        graph = T.build_coincidence_graph(self.spatial, tolerance=1.0)
+        self.assertEqual(T.connected_features(
+            graph, self.spatial, self.assoc, "Electric_Device", 1, tolerance=1.0), set())
 
     def test_validate_topology_flags_isolated_point_and_fully_dangling_line(self):
         _add_point(self.device, 0, 0)  # d1: isolated
@@ -106,7 +123,9 @@ class TopologyTests(unittest.TestCase):
         self.assertIn(("Electric_Device", 1), flagged)
         self.assertIn(("Electric_Line", 2), flagged)
         self.assertNotIn(("Electric_Device", 2), flagged)  # connects to l1
-        self.assertNotIn(("Electric_Line", 1), flagged)  # one end connects
+        self.assertIn(("Electric_Line", 1), flagged)  # the far end is open
+        open_ends = [i for i in issues if i["table"] == "Electric_Line" and i["fid"] == 2]
+        self.assertEqual(len(open_ends), 2)
 
     def test_validate_topology_does_not_flag_an_explicitly_connected_isolated_point(self):
         d1 = _add_point(self.device, 0, 0)
@@ -132,6 +151,15 @@ class TopologyTests(unittest.TestCase):
         self.device.startEditing()
         self.device.changeGeometry(fid, QgsGeometry.fromPointXY(QgsPointXY(50, 50)))
         self.device.commitChanges()
+        self.assertEqual(len(tracker.dirty_extents()), 1)
+
+    def test_dirty_area_tracker_records_a_delete(self):
+        tracker = T.DirtyAreaTracker(self.spatial)
+        self.addCleanup(tracker.stop)
+        fid = _add_point(self.device, 3, 4)
+        tracker.clear()
+        self.device.startEditing()
+        self.device.deleteFeature(fid)
         self.assertEqual(len(tracker.dirty_extents()), 1)
 
     def test_dirty_area_tracker_stop_disconnects(self):
