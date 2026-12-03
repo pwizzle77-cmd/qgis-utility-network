@@ -309,83 +309,252 @@ def _starter(class_name: str, geometry: str, groups: dict[str, list[str]]) -> Ne
     return net_class
 
 
-# A few realistic, editable starting points per industry - not an exhaustive
-# taxonomy. The admin is expected to add to or replace these.
+# Editable starting points per industry. Names already shipped stay first:
+# group and type codes are insertion order, and existing networks use them
+# (Electric Device: Transformer=1, Switch=2, Breaker=3).
 STARTER_TEMPLATES = {
     "Electric": DomainNetwork("Electric", {
         "Device": _starter("Device", "point", {
-            "Transformer": ["Pad Mounted", "Pole Mounted", "Vault"],
-            "Switch": ["Air Break", "Recloser", "Fuse"],
-            "Breaker": ["Circuit Breaker"],
+            "Transformer": ["Pad Mounted", "Pole Mounted", "Vault",
+                            "Step Down", "Step Up", "Network", "Autotransformer"],
+            "Switch": ["Air Break", "Recloser", "Fuse", "Load Break", "Disconnect", "Bypass"],
+            "Breaker": ["Circuit Breaker", "Oil", "Vacuum", "SF6"],
+            "Fuse": ["Cutout", "Current Limiting", "Expulsion"],
+            "Voltage Regulator": ["Step Voltage", "Bus"],
+            "Capacitor": ["Fixed", "Switched"],
+            "Recloser": ["Single Phase", "Three Phase"],
+            "Sectionalizer": ["Single Phase", "Three Phase"],
+            "Fault Indicator": ["Overhead", "Underground"],
+            "Network Protector": ["Network Protector"],
+            "Meter": ["Residential", "Commercial", "Primary"],
+            "Service Point": ["Residential", "Commercial"],
+            "Elbow": ["Load Break", "Dead Break"],
+            "Lightning Arrester": ["Distribution", "Station"],
+            "Generator": ["Diesel", "Solar", "Wind"],
+            "Streetlight": ["LED", "High Pressure Sodium"],
+            "Battery": ["Residential", "Commercial"],
+            "Electric Vehicle Supply": ["Level 2", "DC Fast"],
         }),
         "Line": _starter("Line", "line", {
-            "Overhead Conductor": ["Primary", "Secondary", "Service"],
-            "Underground Conductor": ["Primary", "Secondary", "Service"],
+            "Overhead Conductor": ["Primary", "Secondary", "Service", "Neutral", "Transmission"],
+            "Underground Conductor": ["Primary", "Secondary", "Service", "Neutral", "Transmission"],
+            "Busbar": ["Station Bus", "Feeder Bus"],
+            "Secondary Network": ["Secondary Network"],
         }),
         "Junction": _starter("Junction", "point", {
-            "Connector": ["Splice", "Tap"],
+            "Connector": ["Splice", "Tap", "Elbow", "Tee", "Cross"],
+            "Ground": ["Ground Rod", "Ground Grid"],
+            "Terminator": ["Elbow", "Pothead"],
         }),
         "Assembly": _starter("Assembly", "point", {
-            "Pole": ["Wood Pole", "Steel Pole"],
-            "Cabinet": ["Padmount Cabinet"],
+            "Pole": ["Wood Pole", "Steel Pole", "Concrete Pole", "Composite Pole"],
+            "Cabinet": ["Padmount Cabinet", "Switch Cabinet", "Meter Cabinet"],
+            "Vault": ["Transformer Vault", "Switch Vault"],
+            "Substation": ["Distribution", "Transmission"],
+            "Tower": ["Lattice", "Monopole"],
+            "Pad": ["Transformer Pad", "Switch Pad"],
+            "Manhole": ["Electric Manhole"],
+            "Handhole": ["Handhole"],
+            "Pull Box": ["Pull Box"],
+            "Platform": ["Platform"],
         }),
         "SubnetLine": NetworkClass("SubnetLine", "line"),
     }),
     "Gas": DomainNetwork("Gas", {
         "Device": _starter("Device", "point", {
-            "Valve": ["Isolation Valve", "Regulator"],
-            "Meter": ["Residential Meter", "Commercial Meter"],
+            "Valve": ["Isolation Valve", "Regulator", "Ball", "Gate", "Plug", "Check", "Excess Flow"],
+            "Meter": ["Residential Meter", "Commercial Meter", "Industrial", "Rotary", "Diaphragm"],
+            "Regulator": ["District", "Service", "Farm Tap"],
+            "Rectifier": ["Impressed Current"],
+            "Test Point": ["Test Station"],
+            "Odorizer": ["Bypass", "Injection"],
+            "Relief": ["Pressure Relief"],
+            "Filter": ["Filter Separator"],
+            "Compressor": ["Reciprocating", "Centrifugal"],
+            "City Gate": ["City Gate"],
+            "Service Point": ["Residential", "Commercial"],
         }),
         "Line": _starter("Line", "line", {
-            "Main": ["Transmission", "Distribution"],
-            "Service": ["Residential Service", "Commercial Service"],
+            "Main": ["Transmission", "Distribution", "Gathering", "High Pressure"],
+            "Service": ["Residential Service", "Commercial Service", "Industrial"],
+            "Casing": ["Steel Casing"],
         }),
-        "Junction": _starter("Junction", "point", {"Connector": ["Tee", "Coupling"]}),
-        "Assembly": _starter("Assembly", "point", {"Regulator Station": ["District Station"]}),
+        "Junction": _starter("Junction", "point", {
+            "Connector": ["Tee", "Coupling", "Elbow", "Reducer", "Weld", "Tap"],
+            "Drip": ["Drip"],
+            "Insulator": ["Insulating Joint"],
+        }),
+        "Assembly": _starter("Assembly", "point", {
+            "Regulator Station": ["District Station", "City Gate Station", "Farm Tap Station"],
+            "Meter Set": ["Residential Set", "Commercial Set"],
+            "Compressor Station": ["Compressor Station"],
+            "Valve Set": ["Valve Set"],
+        }),
         "SubnetLine": NetworkClass("SubnetLine", "line"),
     }),
     "Water": DomainNetwork("Water", {
         "Device": _starter("Device", "point", {
-            "Valve": ["Gate Valve", "Check Valve", "Pressure Reducing Valve"],
-            "Pump": ["Booster Pump"],
-            "Meter": ["Service Meter"],
+            "Valve": ["Gate Valve", "Check Valve", "Pressure Reducing Valve",
+                      "Butterfly", "Air Release", "Blow Off", "Altitude", "Control", "Plug"],
+            "Pump": ["Booster Pump", "Well Pump", "High Service", "Chemical"],
+            "Meter": ["Service Meter", "Compound", "Turbine", "Electromagnetic", "Fire Service"],
+            "Hydrant": ["Dry Barrel", "Wet Barrel"],
+            "Backflow Preventer": ["Reduced Pressure", "Double Check", "Vacuum Breaker"],
+            "Air Valve": ["Air Release", "Air Vacuum", "Combination"],
+            "Sampling Station": ["Sampling Station"],
+            "Service Point": ["Domestic", "Irrigation"],
+            "Well": ["Production", "Monitoring"],
+            "Flush Point": ["Flush Point"],
         }),
         "Line": _starter("Line", "line", {
-            "Main": ["Transmission Main", "Distribution Main"],
-            "Service": ["Service Line"],
+            "Main": ["Transmission Main", "Distribution Main", "Raw Water"],
+            "Service": ["Service Line", "Fire Service", "Irrigation"],
+            "Lateral": ["Hydrant Lateral", "Service Lateral"],
         }),
-        "Junction": _starter("Junction", "point", {"Fitting": ["Tee", "Cross", "Elbow"]}),
-        "Assembly": _starter("Assembly", "point", {"Hydrant": ["Fire Hydrant"],
-                                                    "Vault": ["Valve Vault"]}),
+        "Junction": _starter("Junction", "point", {
+            "Fitting": ["Tee", "Cross", "Elbow", "Reducer", "Cap", "Coupling", "Wye"],
+            "Tap": ["Service Tap", "Hot Tap"],
+            "Corporation Stop": ["Corporation Stop"],
+        }),
+        "Assembly": _starter("Assembly", "point", {
+            "Hydrant": ["Fire Hydrant", "Flushing Hydrant"],
+            "Vault": ["Valve Vault", "Meter Vault", "Air Valve Vault"],
+            "Pump Station": ["Booster Station", "Well Station"],
+            "Storage Tank": ["Elevated", "Ground", "Standpipe"],
+            "Treatment Plant": ["Treatment Plant"],
+            "Well House": ["Well House"],
+            "Meter Pit": ["Meter Pit"],
+        }),
         "SubnetLine": NetworkClass("SubnetLine", "line"),
     }),
     "Sewer": DomainNetwork("Sewer", {
-        "Device": _starter("Device", "point", {"Pump": ["Lift Station Pump"]}),
-        "Line": _starter("Line", "line", {"Gravity Main": ["Collection Line", "Trunk Line"],
-                                          "Force Main": ["Force Main"]}),
-        "Junction": _starter("Junction", "point", {"Manhole": ["Standard Manhole", "Drop Manhole"]}),
-        "Assembly": _starter("Assembly", "point", {"Lift Station": ["Lift Station"]}),
+        "Device": _starter("Device", "point", {
+            "Pump": ["Lift Station Pump", "Grinder", "Submersible"],
+            "Valve": ["Plug", "Check", "Air Release"],
+            "Flow Meter": ["Magnetic", "Flume"],
+            "Cleanout": ["Service Cleanout"],
+            "Grinder": ["Residential Grinder"],
+            "Sensor": ["Level", "Flow"],
+        }),
+        "Line": _starter("Line", "line", {
+            "Gravity Main": ["Collection Line", "Trunk Line", "Interceptor"],
+            "Force Main": ["Force Main", "Low Pressure"],
+            "Lateral": ["Service Lateral", "Building Lateral"],
+            "Siphon": ["Inverted Siphon"],
+        }),
+        "Junction": _starter("Junction", "point", {
+            "Manhole": ["Standard Manhole", "Drop Manhole", "Flush", "Junction", "Lamphole"],
+            "Cleanout": ["Mainline Cleanout"],
+            "Fitting": ["Wye", "Tee"],
+        }),
+        "Assembly": _starter("Assembly", "point", {
+            "Lift Station": ["Lift Station", "Grinder Station"],
+            "Treatment Plant": ["Treatment Plant"],
+            "Wet Well": ["Wet Well"],
+            "Grease Trap": ["Grease Trap"],
+            "Vault": ["Valve Vault"],
+        }),
         "SubnetLine": NetworkClass("SubnetLine", "line"),
     }),
     "Stormwater": DomainNetwork("Stormwater", {
-        "Device": _starter("Device", "point", {"Control": ["Flow Control Structure"]}),
-        "Line": _starter("Line", "line", {"Culvert": ["Pipe Culvert"], "Ditch": ["Open Ditch"]}),
-        "Junction": _starter("Junction", "point", {"Inlet": ["Curb Inlet", "Grate Inlet"]}),
-        "Assembly": _starter("Assembly", "point", {"Basin": ["Detention Basin", "Retention Basin"]}),
+        "Device": _starter("Device", "point", {
+            "Control": ["Flow Control Structure", "Orifice", "Weir", "Tide Gate"],
+            "Pump": ["Storm Pump"],
+            "Valve": ["Flap Gate", "Sluice Gate"],
+            "Outfall": ["Outfall"],
+            "Treatment Device": ["Filter", "Separator"],
+        }),
+        "Line": _starter("Line", "line", {
+            "Culvert": ["Pipe Culvert", "Box Culvert", "Arch Culvert"],
+            "Ditch": ["Open Ditch", "Swale", "Canal"],
+            "Pipe": ["Storm Pipe", "Underdrain"],
+            "Channel": ["Lined Channel", "Natural Channel"],
+        }),
+        "Junction": _starter("Junction", "point", {
+            "Inlet": ["Curb Inlet", "Grate Inlet", "Combination", "Drop Inlet", "Yard Inlet"],
+            "Manhole": ["Storm Manhole"],
+            "Junction Box": ["Junction Box"],
+            "Headwall": ["Headwall"],
+            "End Section": ["Flared End", "Endwall"],
+        }),
+        "Assembly": _starter("Assembly", "point", {
+            "Basin": ["Detention Basin", "Retention Basin", "Infiltration", "Bioretention"],
+            "Pond": ["Wet Pond", "Dry Pond"],
+            "Treatment": ["Oil Water Separator", "Hydrodynamic Separator"],
+            "Pump Station": ["Storm Pump Station"],
+            "Vault": ["Underground Detention"],
+        }),
         "SubnetLine": NetworkClass("SubnetLine", "line"),
     }),
     "Telecom": DomainNetwork("Telecom", {
         "Device": _starter("Device", "point", {
-            "Splitter": ["Optical Splitter"], "ONT": ["Residential ONT"]}),
+            "Splitter": ["Optical Splitter", "1x4", "1x8", "1x32"],
+            "ONT": ["Residential ONT", "Business ONT", "MDU ONT"],
+            "OLT": ["OLT"],
+            "Amplifier": ["RF Amplifier", "Optical Amplifier"],
+            "Node": ["Optical Node"],
+            "Tap": ["RF Tap"],
+            "NID": ["Network Interface"],
+            "Repeater": ["Repeater"],
+            "Media Converter": ["Media Converter"],
+            "Router": ["Edge Router"],
+            "Switch": ["Ethernet Switch"],
+            "Power Supply": ["Power Supply"],
+            "Antenna": ["Macro", "Small Cell"],
+        }),
         "Line": _starter("Line", "line", {
-            "Fiber Cable": ["Aerial Fiber", "Buried Fiber", "Conduit Fiber"],
-            "Copper Cable": ["Aerial Copper", "Buried Copper"]}),
-        "Junction": _starter("Junction", "point", {"Closure": ["Splice Closure"]}),
+            "Fiber Cable": ["Aerial Fiber", "Buried Fiber", "Conduit Fiber", "Drop", "Backbone", "Lateral"],
+            "Copper Cable": ["Aerial Copper", "Buried Copper", "Drop"],
+            "Coax Cable": ["Aerial Coax", "Buried Coax", "Drop"],
+        }),
+        "Junction": _starter("Junction", "point", {
+            "Closure": ["Splice Closure", "Aerial Closure", "Buried Closure"],
+            "Splice": ["Fusion", "Mechanical"],
+            "Terminal": ["Fiber Terminal"],
+            "Demarcation": ["Demarc"],
+        }),
         "Assembly": _starter("Assembly", "point", {
-            "Cabinet": ["Distribution Cabinet"], "Pedestal": ["Pedestal"]}),
+            "Cabinet": ["Distribution Cabinet", "Cross Connect", "Hub"],
+            "Pedestal": ["Pedestal"],
+            "Vault": ["Telecom Vault"],
+            "Hut": ["Hut"],
+            "Tower": ["Monopole", "Lattice", "Guyed"],
+            "Handhole": ["Handhole"],
+            "Manhole": ["Telecom Manhole"],
+        }),
         "SubnetLine": NetworkClass("SubnetLine", "line"),
     }),
 }
+
+
+def _structure_starter() -> DomainNetwork:
+    """Structure groups for a new network. ``new_structure_network()`` stays
+    empty so a CSV import does not duplicate these types."""
+    return DomainNetwork(STRUCTURE_NETWORK, {
+        "StructureLine": _starter("StructureLine", "line", {
+            "Conduit": ["PVC", "HDPE", "Steel", "Concrete"],
+            "Trench": ["Open Trench", "Bored", "Plowed"],
+            "Casing": ["Steel Casing", "Concrete Casing"],
+            "Duct Bank": ["Concrete Duct Bank"],
+        }),
+        "StructureJunction": _starter("StructureJunction", "point", {
+            "Pole": ["Wood", "Steel", "Concrete", "Composite"],
+            "Tower": ["Lattice", "Monopole", "Guyed"],
+            "Manhole": ["Electric", "Telecom", "Sewer", "Storm"],
+            "Handhole": ["Handhole", "Pull Box"],
+            "Vault": ["Underground Vault"],
+            "Pedestal": ["Pedestal"],
+            "Pad": ["Concrete Pad"],
+            "Anchor": ["Guy Anchor"],
+            "Marker": ["Pipeline Marker", "Cable Marker"],
+        }),
+        "StructureBoundary": _starter("StructureBoundary", "polygon", {
+            "Station": ["Substation", "Regulator Station", "Pump Station", "Lift Station"],
+            "Easement": ["Utility Easement"],
+            "Site": ["Cabinet Site", "Tower Site"],
+            "Right of Way": ["Right of Way"],
+        }),
+    })
 
 
 def starter_classification(domain_names: list[str], include_structure: bool = True) -> ClassificationSet:
@@ -401,5 +570,5 @@ def starter_classification(domain_names: list[str], include_structure: bool = Tr
                                 if template_name else new_domain_network(name))
         result.domains[name].name = name
     if include_structure:
-        result.ensure_structure()
+        result.domains[STRUCTURE_NETWORK] = _structure_starter()
     return result

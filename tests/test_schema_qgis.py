@@ -14,8 +14,9 @@ spec.loader.exec_module(package)
 
 from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsVectorLayer
 from qun_under_test.config.classification import (
-    ClassificationSet, STRUCTURE_NETWORK, starter_classification,
+    ClassificationSet, STRUCTURE_NETWORK, new_structure_network, starter_classification,
 )
+from qun_under_test.config.rules import starter_rules
 from qun_under_test.core.backend import GeoPackageTarget
 from qun_under_test.core import schema
 
@@ -50,24 +51,24 @@ class ClassificationTests(unittest.TestCase):
 
     def test_add_rename_remove_asset_group_and_type(self):
         cs = starter_classification(["Electric"])
-        cs.add_asset_group("Electric", "Device", "Capacitor")
-        cs.add_asset_type("Electric", "Device", "Capacitor", "Fixed Capacitor")
-        group = cs.domains["Electric"].classes["Device"].group("Capacitor")
-        self.assertEqual(group.asset_types[0].name, "Fixed Capacitor")
+        cs.add_asset_group("Electric", "Device", "Reactor")
+        cs.add_asset_type("Electric", "Device", "Reactor", "Fixed Reactor")
+        group = cs.domains["Electric"].classes["Device"].group("Reactor")
+        self.assertEqual(group.asset_types[0].name, "Fixed Reactor")
 
-        cs.rename_asset_group("Electric", "Device", "Capacitor", "Capacitor Bank")
-        self.assertIsNone(cs.domains["Electric"].classes["Device"].group("Capacitor"))
-        self.assertIsNotNone(cs.domains["Electric"].classes["Device"].group("Capacitor Bank"))
+        cs.rename_asset_group("Electric", "Device", "Reactor", "Reactor Bank")
+        self.assertIsNone(cs.domains["Electric"].classes["Device"].group("Reactor"))
+        self.assertIsNotNone(cs.domains["Electric"].classes["Device"].group("Reactor Bank"))
 
-        cs.rename_asset_type("Electric", "Device", "Capacitor Bank", "Fixed Capacitor", "Switched Capacitor")
-        self.assertEqual(cs.domains["Electric"].classes["Device"].group("Capacitor Bank").asset_types[0].name,
-                         "Switched Capacitor")
+        cs.rename_asset_type("Electric", "Device", "Reactor Bank", "Fixed Reactor", "Switched Reactor")
+        self.assertEqual(cs.domains["Electric"].classes["Device"].group("Reactor Bank").asset_types[0].name,
+                         "Switched Reactor")
 
-        cs.remove_asset_type("Electric", "Device", "Capacitor Bank", "Switched Capacitor")
-        self.assertEqual(cs.domains["Electric"].classes["Device"].group("Capacitor Bank").asset_types, [])
+        cs.remove_asset_type("Electric", "Device", "Reactor Bank", "Switched Reactor")
+        self.assertEqual(cs.domains["Electric"].classes["Device"].group("Reactor Bank").asset_types, [])
 
-        cs.remove_asset_group("Electric", "Device", "Capacitor Bank")
-        self.assertIsNone(cs.domains["Electric"].classes["Device"].group("Capacitor Bank"))
+        cs.remove_asset_group("Electric", "Device", "Reactor Bank")
+        self.assertIsNone(cs.domains["Electric"].classes["Device"].group("Reactor Bank"))
 
     def test_duplicate_domain_or_group_name_is_rejected(self):
         cs = starter_classification(["Electric"])
@@ -75,6 +76,19 @@ class ClassificationTests(unittest.TestCase):
             cs.add_domain("Electric")
         with self.assertRaises(ValueError):
             cs.add_asset_group("Electric", "Device", "Transformer")  # already a starter group
+
+    def test_electric_device_codes_stay_in_front_of_later_groups(self):
+        device = starter_classification(["Electric"]).domains["Electric"].classes["Device"]
+        self.assertEqual([(g.code, g.name) for g in device.asset_groups[:3]],
+                         [(1, "Transformer"), (2, "Switch"), (3, "Breaker")])
+        self.assertEqual([t.name for t in device.group("Transformer").asset_types[:3]],
+                         ["Pad Mounted", "Pole Mounted", "Vault"])
+        self.assertGreater(len(device.asset_groups), 3)
+
+    def test_structure_starter_is_not_baked_into_an_empty_structure_network(self):
+        filled = starter_classification(["Electric"]).domains[STRUCTURE_NETWORK]
+        self.assertTrue(filled.classes["StructureJunction"].asset_groups)
+        self.assertEqual(new_structure_network().classes["StructureJunction"].asset_groups, [])
 
     def test_reorder_asset_groups_must_name_every_group_once(self):
         cs = starter_classification(["Electric"])
@@ -137,6 +151,21 @@ class SchemaTests(unittest.TestCase):
                      for f in layers["AssetGroups"].getFeatures()]
         self.assertEqual(len(group_keys), len(set(group_keys)))
         self.assertLess(layers["AssetGroups"].featureCount(), layers["AssetTypes"].featureCount())
+
+    def test_starter_rules_are_saved_and_disabled(self):
+        layers, classification = self._build(["Electric", "Water"])
+        from qun_under_test.core.rules import load_rule_set
+        expected = starter_rules(classification)
+        loaded = load_rule_set(layers["NetworkRules"], layers["AttributeRules"])
+        self.assertEqual(layers["NetworkRules"].featureCount(), len(expected.network_rules))
+        self.assertEqual(layers["AttributeRules"].featureCount(), len(expected.attribute_rules))
+        self.assertGreater(len(loaded.network_rules), 0)
+        self.assertTrue(all(not rule.enabled for rule in loaded.network_rules.values()))
+        self.assertTrue(all(not rule.enabled for rule in loaded.attribute_rules.values()))
+        self.assertIn("Water", {rule.domain for rule in loaded.attribute_rules.values()})
+        self.assertTrue(loaded.connection_is_allowed(
+            "connectivity", "Electric", "Device", "Transformer", "Pad Mounted",
+            "Electric", "Line", "Overhead Conductor", "Primary"))
 
     def test_asset_group_and_type_dropdowns_are_cascading_value_relations(self):
         layers, _ = self._build(["Electric"])

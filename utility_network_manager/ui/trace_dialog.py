@@ -51,6 +51,7 @@ class TraceDialog(QDialog):
         self._last_result = None
         self.setWindowTitle(util.tr("Run A Trace"))
         self.setMinimumSize(480, 560)
+        self.setModal(False)
 
         layout = QVBoxLayout(self)
 

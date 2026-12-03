@@ -15,8 +15,30 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .classification import STRUCTURE_NETWORK
+
 CONSTRAINT, CALCULATION = "constraint", "calculation"
 ATTRIBUTE_RULE_KINDS = (CONSTRAINT, CALCULATION)
+
+# Class pairs, not one rule per asset type. SubnetLine is left out.
+_CONNECTIVITY_PAIRS = (
+    ("Device", "Line"),
+    ("Line", "Junction"),
+    ("Device", "Junction"),
+    ("Line", "Line"),
+)
+_CONTAINED_CLASSES = ("Device", "Junction", "Line")
+_ATTACHED_CLASSES = ("Device", "Line", "Junction", "Assembly")
+_STRUCTURE_ATTACHMENTS = ("StructureJunction", "StructureLine")
+_LIFECYCLE_OK = (
+    "\"lifecyclestatus\" IN ('Proposed', 'In Service', 'To Be Retired', "
+    "'Abandoned', 'Removed') OR \"lifecyclestatus\" IS NULL"
+)
+_ATTRIBUTE_STARTERS = (
+    ("lifecyclestatus", _LIFECYCLE_OK, "Lifecycle status is a known value or empty"),
+    ("assetgroup", "\"assetgroup\" IS NOT NULL", "Asset group is set"),
+    ("assettype", "\"assettype\" IS NOT NULL", "Asset type is set"),
+)
 
 
 def _scope_matches(rule_group, rule_type, actual_group, actual_type) -> bool:
@@ -171,3 +193,58 @@ class RuleSet:
     def from_json(cls, text: str) -> "RuleSet":
         import json
         return cls.from_dict(json.loads(text))
+
+
+def _attribute_starters(rules: RuleSet, domain_name: str, classes: dict):
+    for class_name, net_class in classes.items():
+        if not net_class.asset_groups:
+            continue
+        for field_name, expression, description in _ATTRIBUTE_STARTERS:
+            rules.add_attribute_rule(
+                kind=CONSTRAINT, domain=domain_name, network_class=class_name,
+                field_name=field_name, expression=expression,
+                enabled=False, description=description)
+
+
+def starter_rules(classification) -> RuleSet:
+    """Disabled rules for a new network.
+
+    Nothing is enforced until an admin turns a rule on. Turning on one
+    connectivity rule makes every other connectivity illegal unless another
+    enabled connectivity rule allows it. Containment and attachment work
+    the same way. SubnetLine gets no rules.
+    """
+    rules = RuleSet()
+    structure = classification.domains.get(STRUCTURE_NETWORK)
+    for domain_name in classification.domain_names():
+        classes = classification.domains[domain_name].classes
+        for left, right in _CONNECTIVITY_PAIRS:
+            if left not in classes or right not in classes:
+                continue
+            rules.add_network_rule(
+                rule_type="connectivity", from_domain=domain_name, from_class=left,
+                to_domain=domain_name, to_class=right, enabled=False,
+                description=f"{left} may connect to {right}")
+        if "Assembly" in classes:
+            for content in _CONTAINED_CLASSES:
+                if content not in classes:
+                    continue
+                rules.add_network_rule(
+                    rule_type="containment", from_domain=domain_name, from_class="Assembly",
+                    to_domain=domain_name, to_class=content, enabled=False,
+                    description=f"Assembly may contain {content}")
+        if structure is not None:
+            for struct_class in _STRUCTURE_ATTACHMENTS:
+                if struct_class not in structure.classes:
+                    continue
+                for content in _ATTACHED_CLASSES:
+                    if content not in classes:
+                        continue
+                    rules.add_network_rule(
+                        rule_type="attachment", from_domain=STRUCTURE_NETWORK,
+                        from_class=struct_class, to_domain=domain_name, to_class=content,
+                        enabled=False, description=f"{struct_class} may attach {content}")
+        _attribute_starters(rules, domain_name, classes)
+    if structure is not None:
+        _attribute_starters(rules, STRUCTURE_NETWORK, structure.classes)
+    return rules

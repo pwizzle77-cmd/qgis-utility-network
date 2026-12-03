@@ -28,6 +28,7 @@ class UtilityNetworkPlugin:
         self.associations_overlay = None
         self.show_associations_action = None
         self.processing_provider = None
+        self.trace_dialog = None
 
     def initGui(self):  # noqa: N802 (QGIS API name)
         # A toolbar of our own, not the generic shared one addToolBarIcon()
@@ -39,6 +40,8 @@ class UtilityNetworkPlugin:
         self.toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.new_network_action = self._add_action(
             _icon("new_network"), util.tr("Create New Utility Network…"), self.create_new_network)
+        self.open_network_action = self._add_action(
+            _icon("open_network"), util.tr("Open Existing Utility Network…"), self.open_existing_network)
         self.associations_action = self._add_action(
             _icon("associations"), util.tr("Associations Panel"), self.show_associations_panel)
         self.validate_action = self._add_action(
@@ -108,6 +111,8 @@ class UtilityNetworkPlugin:
             self.iface.mainWindow().removeDockWidget(self.associations_panel_widget)
             self.associations_panel_widget.deleteLater()
             self.associations_panel_widget = None
+        if self.trace_dialog is not None:
+            self.trace_dialog.close()
 
     def _add_action(self, icon, text, slot):
         action = QAction(icon, text, self.iface.mainWindow())
@@ -128,7 +133,15 @@ class UtilityNetworkPlugin:
             QMessageBox.information(
                 self.iface.mainWindow(), util.tr("Utility Network Manager"),
                 util.tr("No utility network is loaded in this project. "
-                       "Use Create New Utility Network first."))
+                       "Use Create New Utility Network or Open Existing Utility Network first."))
+            return None
+        from .core.schema import ensure_lookup_tables
+        try:
+            ensure_lookup_tables(layers)
+        except RuntimeError as err:
+            QMessageBox.critical(
+                self.iface.mainWindow(), util.tr("Utility Network Manager"),
+                util.tr("Could not add a missing system table:\n{}").format(err))
             return None
         return layers
 
@@ -144,22 +157,12 @@ class UtilityNetworkPlugin:
         against the layer objects this project just loaded - their widget
         setup isn't saved with the GeoPackage, only with a project, so a
         GeoPackage opened fresh in an unrelated project needs it redone
-        against its own newly-loaded layers (see ``schema.configure_all_widgets``)."""
+        against its own newly-loaded layers."""
         from qgis.core import QgsProject
-        from .core.schema import configure_all_widgets
-        from .core.session import discover_network_layers
+        from .core.session import discover_network_layers, prepare_network
         layers = discover_network_layers(QgsProject.instance())
-        if not layers:
-            return
-        configure_all_widgets(layers)
-        rule_set = self._load_rule_set(layers)
-        groups = layers.get("AssetGroups")
-        types = layers.get("AssetTypes")
-        if rule_set is None or groups is None or types is None:
-            return
-        from .core.rules import apply_attribute_rules
-        for name, layer in layers.items():
-            apply_attribute_rules(layer, name, rule_set, groups, types)
+        if layers:
+            prepare_network(layers)
 
     def _on_project_cleared(self):
         self._release_session()
@@ -174,6 +177,10 @@ class UtilityNetworkPlugin:
     def create_new_network(self):
         from .ui.new_network_dialog import NewNetworkDialog
         NewNetworkDialog(self.iface).exec()
+
+    def open_existing_network(self):
+        from .ui.open_network_dialog import OpenNetworkDialog
+        OpenNetworkDialog(self.iface).exec()
 
     def show_associations_panel(self):
         layers = self._active_network_layers()
@@ -225,11 +232,25 @@ class UtilityNetworkPlugin:
         layers = self._active_network_layers()
         if layers is None:
             return
+        if self.trace_dialog is not None:
+            self.trace_dialog.show()
+            self.trace_dialog.raise_()
+            self.trace_dialog.activateWindow()
+            return
         from .ui.trace_dialog import TraceDialog
         dialog = TraceDialog(self.iface, layers, layers["Associations"],
                              layers.get("AssetTypes"), layers.get("TerminalConfigurations"))
-        dialog.exec()
-        dialog.stop()
+        # Modeless so Add (click map) can reach the canvas. exec() would block it.
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        dialog.finished.connect(self._on_trace_dialog_finished)
+        self.trace_dialog = dialog
+        dialog.show()
+
+    def _on_trace_dialog_finished(self, *_args):
+        dialog = self.trace_dialog
+        self.trace_dialog = None
+        if dialog is not None:
+            dialog.stop()
 
     def edit_templates(self):
         layers = self._active_network_layers()

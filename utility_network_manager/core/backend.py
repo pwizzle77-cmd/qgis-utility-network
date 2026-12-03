@@ -46,6 +46,7 @@ class DatabaseTarget:
     user: str = ""
     password: str = ""
     service: str | None = None  # a connection service name, instead of host/port/user/password
+    authcfg: str = ""  # a saved QGIS authentication config, when the password is not stored on the layer
 
     def provider_key(self) -> str:
         return PROVIDER_KEY[self.kind]
@@ -58,6 +59,8 @@ class DatabaseTarget:
         else:
             port = self.port or ("5432" if self.kind == POSTGIS else "1433")
             uri.setConnection(self.host, port, self.database, self.user, self.password)
+        if self.authcfg:
+            uri.setAuthConfigId(self.authcfg)
         return uri
 
     def table_uri(self, table_name: str, first_layer: bool) -> tuple[str, dict]:

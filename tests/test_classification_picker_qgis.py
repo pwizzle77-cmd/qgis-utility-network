@@ -48,11 +48,20 @@ class ClassificationPickerTests(unittest.TestCase):
 
     def test_group_rows_are_name_code_pairs_for_one_domain_class(self):
         rows = CP.group_rows(self.group_table, "Electric", "Device")
-        self.assertEqual(dict(rows), {"Transformer": 1, "Switch": 2, "Breaker": 3})
+        device = starter_classification(["Electric"]).domains["Electric"].classes["Device"]
+        self.assertEqual(dict(rows), {g.name: g.code for g in device.asset_groups})
+        self.assertEqual(dict(rows)["Transformer"], 1)
+        self.assertEqual(dict(rows)["Switch"], 2)
+        self.assertEqual(dict(rows)["Breaker"], 3)
 
     def test_type_rows_filtered_by_group_code(self):
         rows = CP.type_rows(self.type_table, "Electric", "Device", 1)
-        self.assertEqual([name for name, _code in rows], ["Pad Mounted", "Pole Mounted", "Vault"])
+        transformer = starter_classification(["Electric"]).domains["Electric"].classes["Device"].group("Transformer")
+        by_name = dict(rows)
+        self.assertEqual(set(by_name), {t.name for t in transformer.asset_types})
+        self.assertEqual(by_name["Pad Mounted"], 1)
+        self.assertEqual(by_name["Pole Mounted"], 2)
+        self.assertEqual(by_name["Vault"], 3)
 
     def test_type_rows_with_no_group_spans_every_group(self):
         rows = CP.type_rows(self.type_table, "Electric", "Device", None)
@@ -88,8 +97,9 @@ class ClassificationPickerTests(unittest.TestCase):
         index = group.findText("Switch")
         self.assertGreaterEqual(index, 0)
         group.setCurrentIndex(index)
+        switch = starter_classification(["Electric"]).domains["Electric"].classes["Device"].group("Switch")
         self.assertEqual({type_.itemText(i) for i in range(type_.count())},
-                         {CP.ANY_LABEL, "Air Break", "Recloser", "Fuse"})
+                         {CP.ANY_LABEL} | {t.name for t in switch.asset_types})
 
 
 if __name__ == "__main__":

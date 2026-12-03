@@ -53,9 +53,13 @@ class ClassificationStoreTests(unittest.TestCase):
     def test_load_reproduces_the_starter_groups_and_types(self):
         loaded = C.load_classification_set(self.layers, self.group_table, self.type_table)
         device = loaded.domains["Electric"].classes["Device"]
-        self.assertEqual([g.name for g in device.asset_groups], ["Transformer", "Switch", "Breaker"])
+        expected = starter_classification(["Electric"]).domains["Electric"].classes["Device"]
+        self.assertEqual([g.name for g in device.asset_groups], [g.name for g in expected.asset_groups])
+        self.assertEqual([g.name for g in device.asset_groups][:3], ["Transformer", "Switch", "Breaker"])
         transformer = device.group("Transformer")
         self.assertEqual([t.name for t in transformer.asset_types],
+                         [t.name for t in expected.group("Transformer").asset_types])
+        self.assertEqual([t.name for t in transformer.asset_types][:3],
                          ["Pad Mounted", "Pole Mounted", "Vault"])
 
     def test_load_includes_a_class_with_no_asset_groups_yet(self):
@@ -98,7 +102,8 @@ class ClassificationStoreTests(unittest.TestCase):
         reloaded = C.load_classification_set(self.layers, self.group_table, self.type_table)
         device = reloaded.domains["Electric"].classes["Device"]
         self.assertIsNone(device.group("Transformer"))
-        self.assertEqual({g.name for g in device.asset_groups}, {"Switch", "Breaker"})
+        expected = {g.name for g in starter_classification(["Electric"]).domains["Electric"].classes["Device"].asset_groups}
+        self.assertEqual({g.name for g in device.asset_groups}, expected - {"Transformer"})
 
     def _add_device(self, group=None, kind=None):
         feature = QgsFeature(self.layers["Electric_Device"].fields())

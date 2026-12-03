@@ -145,6 +145,90 @@ def _lookup_fields(field_names):
     return fields
 
 
+# System tables an older network may not have. Each can be created empty
+# beside the tables that are already there.
+LOOKUP_TABLES = (
+    (ASSET_GROUP_TABLE, GROUP_TABLE_FIELDS),
+    (ASSET_TYPE_TABLE, TYPE_TABLE_FIELDS),
+    (TERMINAL_CONFIG_TABLE, TERMINAL_CONFIG_FIELDS),
+    (ASSOCIATIONS_TABLE, ASSOCIATION_FIELDS),
+    (NETWORK_RULE_TABLE, NETWORK_RULE_FIELDS),
+    (ATTRIBUTE_RULE_TABLE, ATTRIBUTE_RULE_FIELDS),
+    (TIER_TABLE, TIER_FIELDS),
+    (SUBNETWORK_TABLE, SUBNETWORK_FIELDS),
+    (TEMPLATE_TABLE, TEMPLATE_FIELDS),
+)
+
+
+def target_from_layer(layer):
+    """The GeoPackage or database a loaded network layer was read from,
+    so a missing system table can be created in the same place."""
+    from .backend import DatabaseTarget, GeoPackageTarget, POSTGIS, SQL_SERVER
+    provider = layer.providerType()
+    source = layer.source()
+    if provider == "ogr":
+        return GeoPackageTarget(source.split("|", 1)[0])
+    if provider not in ("postgres", "mssql"):
+        raise RuntimeError(f"Cannot add a system table on a {provider} layer.")
+    from qgis.core import QgsDataSourceUri
+    uri = QgsDataSourceUri(source)
+    kind = POSTGIS if provider == "postgres" else SQL_SERVER
+    return DatabaseTarget(
+        kind=kind, host=uri.host() or "", database=uri.database() or "",
+        schema=uri.schema() or ("public" if kind == POSTGIS else "dbo"),
+        port=uri.port() or None, user=uri.username() or "", password=uri.password() or "",
+        service=uri.service() or None, authcfg=uri.authConfigId() or "")
+
+
+def ensure_lookup_tables(layers_by_table: dict) -> dict:
+    """Create any system table ``layers_by_table`` does not already have,
+    in the same GeoPackage or database, and add it to the project next to
+    the other network layers. An older network has no FeatureTemplates
+    table; opening one used to crash the templates dialog."""
+    missing = [(name, fields) for name, fields in LOOKUP_TABLES if name not in layers_by_table]
+    if not missing or not layers_by_table:
+        return layers_by_table
+    sample = layers_by_table.get(ASSOCIATIONS_TABLE) or next(iter(layers_by_table.values()))
+    target = target_from_layer(sample)
+    from qgis.core import QgsProject
+    project = QgsProject.instance()
+    parent = _legend_group(project, sample)
+    for name, fields in missing:
+        layer = _create_or_open_lookup(target, name, fields)
+        layers_by_table[name] = layer
+        project.addMapLayer(layer, False)
+        (parent or project.layerTreeRoot()).addLayer(layer)
+    return layers_by_table
+
+
+def _legend_group(project, layer):
+    node = project.layerTreeRoot().findLayer(layer.id())
+    if node is None:
+        return None
+    parent = node.parent()
+    if parent is None or parent == project.layerTreeRoot():
+        return None
+    return parent
+
+
+def _create_or_open_lookup(target, table_name, field_names):
+    try:
+        return create_lookup_table(target, table_name, field_names, first_layer=False)
+    except RuntimeError:
+        opened = _open_lookup(target, table_name)
+        if opened is None:
+            raise
+        return opened
+
+
+def _open_lookup(target, table_name):
+    from qgis.core import QgsVectorLayer
+    uri, _options = table_uri(target, table_name, False, spatial=False)
+    final_uri = uri if target.provider_key() != "ogr" else f"{uri}|layername={table_name}"
+    layer = QgsVectorLayer(final_uri, table_name, target.provider_key())
+    return layer if layer.isValid() else None
+
+
 def create_lookup_table(target, table_name: str, field_names, first_layer: bool):
     """A non-spatial table of plain (name, value) rows: the Asset Group and
     Asset Type lookup tables every dropdown is filtered against."""
@@ -284,6 +368,13 @@ def create_utility_network(target, classification: ClassificationSet, crs):
     made(create_lookup_table(target, ASSOCIATIONS_TABLE, ASSOCIATION_FIELDS, first))
     made(create_lookup_table(target, NETWORK_RULE_TABLE, NETWORK_RULE_FIELDS, first))
     made(create_lookup_table(target, ATTRIBUTE_RULE_TABLE, ATTRIBUTE_RULE_FIELDS, first))
+    from ..config.rules import starter_rules
+    from .rules import save_attribute_rule, save_network_rule
+    seeded = starter_rules(classification)
+    for rule in seeded.network_rules.values():
+        save_network_rule(layers[NETWORK_RULE_TABLE], rule)
+    for rule in seeded.attribute_rules.values():
+        save_attribute_rule(layers[ATTRIBUTE_RULE_TABLE], rule)
     made(create_lookup_table(target, TIER_TABLE, TIER_FIELDS, first))
     made(create_lookup_table(target, SUBNETWORK_TABLE, SUBNETWORK_FIELDS, first))
     made(create_lookup_table(target, TEMPLATE_TABLE, TEMPLATE_FIELDS, first))

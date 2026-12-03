@@ -17,7 +17,7 @@ from qgis.core import (
     QgsGeometry, QgsPointXY,
 )
 from qun_under_test.config.classification import starter_classification
-from qun_under_test.config.rules import CALCULATION, CONSTRAINT, RuleSet
+from qun_under_test.config.rules import CALCULATION, CONSTRAINT, RuleSet, starter_rules
 from qun_under_test.core import associations as A
 from qun_under_test.core import rules as R
 from qun_under_test.core import topology as T
@@ -77,6 +77,22 @@ class RuleSetModelTests(unittest.TestCase):
         self.assertEqual(rs.attribute_rules_for(CONSTRAINT, "Electric", "Device", "Transformer", "x"),
                          [rule])
         self.assertEqual(rs.attribute_rules_for(CONSTRAINT, "Electric", "Device", "Switch", "x"), [])
+
+    def test_starter_rules_are_disabled_and_cover_each_domain(self):
+        rs = starter_rules(starter_classification(["Electric", "Water"]))
+        self.assertTrue(rs.network_rules)
+        self.assertTrue(rs.attribute_rules)
+        self.assertTrue(all(not rule.enabled for rule in rs.network_rules.values()))
+        self.assertTrue(all(not rule.enabled for rule in rs.attribute_rules.values()))
+        self.assertTrue(all(rule.from_asset_group is None and rule.from_asset_type is None
+                            for rule in rs.network_rules.values()))
+        covered = {rule.from_domain for rule in rs.network_rules.values()}
+        self.assertTrue({"Electric", "Water", "Structure"} <= covered)
+        self.assertFalse(any(rule.from_class == "SubnetLine" or rule.to_class == "SubnetLine"
+                             for rule in rs.network_rules.values()))
+        self.assertFalse(any(rule.network_class == "SubnetLine" for rule in rs.attribute_rules.values()))
+        self.assertTrue(rs.connection_is_allowed(
+            "connectivity", "Electric", "Device", None, None, "Gas", "Device", None, None))
 
     def test_json_round_trip(self):
         rs = RuleSet()
@@ -153,33 +169,36 @@ class FeatureRulesTests(unittest.TestCase):
         self.assertIsNone(R.feature_scope(self.at, "AssetTypes", 1, self.ag, self.at))
 
     def test_network_rule_persistence_round_trips(self):
-        rs = RuleSet()
+        rs = R.load_rule_set(self.nr, self.ar)
+        before = self.nr.featureCount()
         rule = rs.add_network_rule(rule_type=A.CONNECTIVITY, from_domain="Electric", from_class="Device",
                                    from_asset_group="Transformer", to_domain="Electric", to_class="Device",
                                    to_asset_group="Switch", description="xfmr to switch")
         R.save_network_rule(self.nr, rule)
-        self.assertEqual(self.nr.featureCount(), 1)
+        self.assertEqual(self.nr.featureCount(), before + 1)
         loaded = R.load_rule_set(self.nr, self.ar)
         self.assertEqual(loaded.network_rules[rule.id].to_dict(), rule.to_dict())
 
         rule.description = "renamed"
         R.save_network_rule(self.nr, rule)
-        self.assertEqual(self.nr.featureCount(), 1)  # update, not a second row
+        self.assertEqual(self.nr.featureCount(), before + 1)  # update, not a second row
         self.assertEqual(R.load_rule_set(self.nr, self.ar).network_rules[rule.id].description, "renamed")
 
         R.delete_network_rule(self.nr, rule.id)
-        self.assertEqual(self.nr.featureCount(), 0)
+        self.assertEqual(self.nr.featureCount(), before)
 
     def test_attribute_rule_persistence_round_trips(self):
-        rs = RuleSet()
+        rs = R.load_rule_set(self.nr, self.ar)
+        before = self.ar.featureCount()
         rule = rs.add_attribute_rule(kind=CONSTRAINT, domain="Electric", network_class="Device",
                                      asset_group="Transformer", field_name="lifecyclestatus",
                                      expression="\"lifecyclestatus\" IS NOT NULL")
         R.save_attribute_rule(self.ar, rule)
+        self.assertEqual(self.ar.featureCount(), before + 1)
         loaded = R.load_rule_set(self.nr, self.ar)
         self.assertEqual(loaded.attribute_rules[rule.id].to_dict(), rule.to_dict())
         R.delete_attribute_rule(self.ar, rule.id)
-        self.assertEqual(self.ar.featureCount(), 0)
+        self.assertEqual(self.ar.featureCount(), before)
 
     def test_add_association_is_allowed_by_a_matching_network_rule(self):
         rs = RuleSet()

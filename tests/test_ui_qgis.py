@@ -227,6 +227,7 @@ class UiTests(unittest.TestCase):
         from unittest.mock import MagicMock, patch
         from qgis.PyQt.QtWidgets import QDialog as _QDialog
         dialog = RulesDialog(self.iface, self.layers)
+        before = self.layers["NetworkRules"].featureCount()
 
         fake_form = MagicMock()
         fake_form.exec.return_value = _QDialog.DialogCode.Accepted
@@ -237,25 +238,27 @@ class UiTests(unittest.TestCase):
             description="xfmr to switch", enabled=True)
         with patch("qun_under_test.ui.rules_dialog._NetworkRuleForm", return_value=fake_form):
             dialog._add_network_rule()
-        self.assertEqual(len(dialog.rule_set.network_rules), 1)
-        self.assertEqual(self.layers["NetworkRules"].featureCount(), 1)
+        self.assertEqual(len(dialog.rule_set.network_rules), before + 1)
+        self.assertEqual(self.layers["NetworkRules"].featureCount(), before + 1)
 
-        dialog.network_list.setCurrentRow(0)
+        rule = dialog._selected_network_rule()
+        self.assertEqual(rule.description, "xfmr to switch")
         dialog._toggle_network_rule()
-        rule = next(iter(dialog.rule_set.network_rules.values()))
+        rule = dialog._selected_network_rule()
         self.assertFalse(rule.enabled)
-        reloaded = list(self.layers["NetworkRules"].getFeatures())[0]
+        reloaded = next(f for f in self.layers["NetworkRules"].getFeatures() if f["rule_id"] == rule.id)
         self.assertFalse(reloaded["enabled"])
 
         dialog._remove_network_rule()
-        self.assertEqual(dialog.rule_set.network_rules, {})
-        self.assertEqual(self.layers["NetworkRules"].featureCount(), 0)
+        self.assertNotIn(rule.id, dialog.rule_set.network_rules)
+        self.assertEqual(self.layers["NetworkRules"].featureCount(), before)
 
     def test_rules_dialog_attribute_rule_applies_and_clears_a_real_constraint(self):
         from unittest.mock import MagicMock, patch
         from qgis.core import QgsFieldConstraints
         from qgis.PyQt.QtWidgets import QDialog as _QDialog
         dialog = RulesDialog(self.iface, self.layers)
+        before = self.layers["AttributeRules"].featureCount()
 
         fake_form = MagicMock()
         fake_form.exec.return_value = _QDialog.DialogCode.Accepted
@@ -265,16 +268,16 @@ class UiTests(unittest.TestCase):
             expression="\"lifecyclestatus\" IS NOT NULL", description="", enabled=True)
         with patch("qun_under_test.ui.rules_dialog._AttributeRuleForm", return_value=fake_form):
             dialog._add_attribute_rule()
-        self.assertEqual(self.layers["AttributeRules"].featureCount(), 1)
+        self.assertEqual(self.layers["AttributeRules"].featureCount(), before + 1)
 
         idx = self.device.fields().indexFromName("lifecyclestatus")
         self.assertIn("lifecyclestatus", self.device.constraintExpression(idx))
         self.assertTrue(self.device.fieldConstraints(idx)
                         & QgsFieldConstraints.Constraint.ConstraintExpression)
 
-        dialog.attribute_list.setCurrentRow(0)
         dialog._remove_attribute_rule()
         self.assertEqual(self.device.constraintExpression(idx), "")
+        self.assertEqual(self.layers["AttributeRules"].featureCount(), before)
 
     def test_subnetworks_dialog_tier_subnetwork_controller_and_update_flow(self):
         from unittest.mock import patch
@@ -414,6 +417,32 @@ class UiTests(unittest.TestCase):
         self.assertNotIn(c, self.device.selectedFeatureIds())
         self.assertIn("1 barrier(s) reached", dialog.status_label.text())
 
+    def test_trace_dialog_opens_modeless_so_the_map_can_be_clicked(self):
+        from qgis.core import QgsProject
+        project = QgsProject.instance()
+        for layer in self.layers.values():
+            project.addMapLayer(layer, False)
+        self.addCleanup(lambda: [project.removeMapLayer(lyr.id()) for lyr in list(self.layers.values())
+                                 if lyr and project.mapLayer(lyr.id()) is not None])
+
+        plugin = UtilityNetworkPlugin(self.iface)
+        plugin.initGui()
+        self.addCleanup(plugin.unload)
+        plugin.run_trace()
+        dialog = plugin.trace_dialog
+        self.assertIsNotNone(dialog)
+        self.assertTrue(dialog.isVisible())
+        self.assertFalse(dialog.isModal())
+        dialog._start_picking_start()
+        self.assertIs(self.canvas.mapTool(), dialog._tool)
+
+        plugin.run_trace()
+        self.assertIs(plugin.trace_dialog, dialog)
+
+        dialog.close()
+        self.assertIsNone(plugin.trace_dialog)
+        self.assertIsNone(self.canvas.mapTool())
+
     def test_trace_dialog_shortest_path_needs_exactly_two_points(self):
         from unittest.mock import patch
         from qun_under_test.ui.trace_dialog import TraceDialog
@@ -528,14 +557,16 @@ class UiTests(unittest.TestCase):
         from qun_under_test.ui.classification_dialog import ClassificationDialog
         dialog = ClassificationDialog(self.iface, self.layers)
         dialog.pair_combo.setCurrentText("Electric/Device")
-        self.assertEqual(dialog.group_list.count(), 3)  # Transformer, Switch, Breaker
+        starter_count = dialog.group_list.count()
+        self.assertGreater(starter_count, 3)
+        self.assertEqual(dialog.group_list.item(0).text(), "Transformer")
 
         with patch("qun_under_test.ui.classification_dialog.QInputDialog.getText",
                   return_value=("Capacitor Bank", True)):
             dialog._add_group()
-        self.assertEqual(dialog.group_list.count(), 4)
+        self.assertEqual(dialog.group_list.count(), starter_count + 1)
 
-        dialog.group_list.setCurrentRow(3)
+        dialog.group_list.setCurrentRow(dialog.group_list.count() - 1)
         with patch("qun_under_test.ui.classification_dialog.QInputDialog.getText",
                   side_effect=[("Fixed Bank", True), ("", True)]):
             dialog._add_type()
@@ -551,7 +582,7 @@ class UiTests(unittest.TestCase):
         with patch("qun_under_test.ui.classification_dialog.QMessageBox.question",
                   return_value=_QMessageBox.StandardButton.Yes):
             dialog._remove_group()
-        self.assertEqual(dialog.group_list.count(), 3)
+        self.assertEqual(dialog.group_list.count(), starter_count)
 
         # saved immediately, not just in memory
         from qun_under_test.core import classification as C
@@ -572,13 +603,14 @@ class UiTests(unittest.TestCase):
 
         dialog = ClassificationDialog(self.iface, self.layers)
         dialog.pair_combo.setCurrentText("Electric/Device")
+        starter_count = dialog.group_list.count()
         dialog.group_list.setCurrentRow(0)  # Transformer (code 1)
         with patch("qun_under_test.ui.classification_dialog.QMessageBox.question",
                   return_value=_QMessageBox.StandardButton.No) as question:
             dialog._remove_group()
         message = question.call_args[0][2]
         self.assertIn("1 feature(s)", message)
-        self.assertEqual(dialog.group_list.count(), 3)  # cancelled (No), nothing removed
+        self.assertEqual(dialog.group_list.count(), starter_count)  # cancelled (No), nothing removed
 
         dialog.group_list.setCurrentRow(1)  # Switch (code 2): nothing uses it
         with patch("qun_under_test.ui.classification_dialog.QMessageBox.question",
@@ -609,11 +641,13 @@ class UiTests(unittest.TestCase):
         self.addCleanup(form.deleteLater)
         form.from_domain.setCurrentText("Electric")
         form.from_class.setCurrentText("Device")
+        groups = {g.name for g in starter_classification(["Electric"]).domains["Electric"].classes["Device"].asset_groups}
         self.assertEqual({form.from_group.itemText(i) for i in range(form.from_group.count())},
-                         {"(any)", "Transformer", "Switch", "Breaker"})
+                         {"(any)"} | groups)
         form.from_group.setCurrentIndex(form.from_group.findText("Switch"))
+        switch = starter_classification(["Electric"]).domains["Electric"].classes["Device"].group("Switch")
         self.assertEqual({form.from_type.itemText(i) for i in range(form.from_type.count())},
-                         {"(any)", "Air Break", "Recloser", "Fuse"})
+                         {"(any)"} | {t.name for t in switch.asset_types})
 
     def test_network_rule_form_preserves_a_stale_asset_group_on_edit(self):
         from qun_under_test.config.rules import NetworkRule
@@ -656,8 +690,8 @@ class UiTests(unittest.TestCase):
                             self.layers["AssetGroups"], self.layers["AssetTypes"])
         self.addCleanup(form.deleteLater)
         form.table_name.setCurrentText("Electric_Device")
-        self.assertEqual({form.asset_group.itemText(i) for i in range(form.asset_group.count())},
-                         {"Transformer", "Switch", "Breaker"})
+        groups = {g.name for g in starter_classification(["Electric"]).domains["Electric"].classes["Device"].asset_groups}
+        self.assertEqual({form.asset_group.itemText(i) for i in range(form.asset_group.count())}, groups)
         values = form.values()
         self.assertIsInstance(values["asset_group_code"], int)
         self.assertIsInstance(values["asset_type_code"], int)
