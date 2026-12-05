@@ -174,6 +174,9 @@ def save_classification_set(group_table, type_table, classification: Classificat
         try:
             _rewrite_lookup(group_table, old_groups)
             _rewrite_lookup(type_table, old_types)
-        except Exception:
-            pass
+        except Exception as restore_error:
+            from qgis.core import Qgis, QgsMessageLog
+            QgsMessageLog.logMessage(
+                f"classification could not restore the lookup tables: {restore_error!r}",
+                "Utility Network", Qgis.MessageLevel.Warning)
         raise

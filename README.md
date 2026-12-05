@@ -4,9 +4,12 @@ ArcGIS Utility Network concepts for QGIS - domain networks, asset groups/types,
 associations, topology, rules and tracing - over a schema in GeoPackage, PostGIS
 or SQL Server.
 
-This is a large build, done in phases. Current status: **Phase 16, Run A
-Trace in the Processing Toolbox and the plugin's own named toolbar
-(0.16.1), on top of Phase 1's schema, Phase 2's Associations Framework / Network
+This is a large build, done in phases. Current status: **0.16.2. Open an
+existing network, a fuller starter catalog whose rules stay off until you
+turn one on, and a Run A Trace window that stays open so you can click the
+map.** Still experimental. That sits on Phase 16, Run A Trace in the
+Processing Toolbox and the plugin's own named toolbar (0.16.1), on top of
+Phase 1's schema, Phase 2's Associations Framework / Network
 Topology Engine, Phase 3's Terminals, Phase 4's Rules Engine, Phase 5's
 Tiers, Subnetworks & Controllers, Phase 6's Advanced Tracing Framework,
 Phase 7's Feature Templates, Phase 8's Visualization (classification
@@ -20,8 +23,8 @@ Classification Manager usage check.**
 ## What works now
 
 Every action below lives on the Plugins > Utility Network Manager menu
-and, as of Phase 16, as its own toolbar button too (same icon for all of
-them for now - hover for the tooltip to tell them apart). The toolbar is
+and, as of Phase 16, as its own toolbar button too. Each button has its
+own icon. The toolbar is
 the plugin's own ("Utility Network Manager", object name
 `UtilityNetworkManagerToolBar`), not QGIS's generic shared Plugins
 toolbar - a ribbon-style UI that lets you assign named toolbars to custom

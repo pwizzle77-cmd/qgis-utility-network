@@ -5,7 +5,8 @@ map - section 2 of the plugin's spec.
 """
 
 from qgis.core import (
-    QgsCoordinateTransform, QgsFeatureRequest, QgsGeometry, QgsProject, QgsWkbTypes,
+    Qgis, QgsCoordinateTransform, QgsFeatureRequest, QgsGeometry, QgsMessageLog,
+    QgsProject, QgsWkbTypes,
 )
 from qgis.gui import QgsMapTool
 from qgis.PyQt.QtCore import Qt
@@ -63,7 +64,10 @@ class _PickFeatureTool(QgsMapTool):
                 rect = transform.transformBoundingBox(search_area)
                 probe = QgsGeometry.fromPointXY(map_point)
                 probe.transform(transform)
-            except Exception:  # noqa: BLE001 - an odd/unavailable CRS transform
+            except Exception as err:  # noqa: BLE001 - an odd/unavailable CRS transform
+                QgsMessageLog.logMessage(
+                    f"associations skipped a layer with a bad transform: {err!r}",
+                    "Utility Network", Qgis.MessageLevel.Info)
                 continue
             layer_tolerance = tolerance * max(transform.scaleFactor(search_area), 1e-9)
             for feature in layer.getFeatures(QgsFeatureRequest().setFilterRect(rect)):
